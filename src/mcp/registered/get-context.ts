@@ -48,7 +48,8 @@ export default function register(c: WorkspaceToolContext): void {
         .default(['session', 'workspace', 'repo']),
       tier: z.enum(['stub', 'full']).optional().default('stub'),
       output_format: z.enum(['markdown', 'xml']).optional().default('markdown'),
-      explain: z.boolean().optional()
+      explain: z.boolean().optional(),
+      verbose: z.boolean().optional()
     },
     async (args) => {
       try {
@@ -308,7 +309,17 @@ export default function register(c: WorkspaceToolContext): void {
               branch: s.branch,
               state: s.state
             })),
-            knowledgeLinks: result.knowledgeLinks?.map(compactKnowledgeRecord),
+            knowledgeLinks: args.verbose
+              ? result.knowledgeLinks
+              : result.knowledgeLinks?.slice(0, 5).map((link) => ({
+                  id: link.id,
+                  source: link.source,
+                  target: link.target,
+                  type: link.type,
+                  rationale: link.rationale,
+                  ...compactKnowledgeMetadata(link),
+                  ...(link.staleReason ? { staleReason: link.staleReason } : {})
+                })),
             learnedLinks: result.learnedLinks?.map(compactKnowledgeRecord),
             linkSuggestions: result.linkSuggestions,
             ...(args.explain

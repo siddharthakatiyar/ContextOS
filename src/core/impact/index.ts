@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type GraphSource, type VerifiedLink, type Evidence } from '../knowledge/graph-store.js';
-import { traceVerifiedGraph, type TraceNode } from '../knowledge/trace.js';
+import { type TraceNode } from '../knowledge/trace.js';
 import { entityRef, parseRef } from '../workspace/identity.js';
 import { parseCode } from '../parser/code-parser.js';
 import { hashContent } from '../../utils/hash.js';
@@ -46,6 +46,7 @@ export interface ImpactItem {
   relation: string;
   direction: 'incoming';
   confidence: 'deterministic' | 'saved-link' | 'file-level';
+  matchLevel: 'chunk' | 'file';
   depth: number;
   evidenceRefs: string[];
   status: 'proposed' | 'verified' | 'stale';
@@ -559,22 +560,23 @@ export async function analyzeImpact(options: ImpactOptions): Promise<ImpactResul
     depthLimit = false;
   for (let cursor = 0; cursor < queue.length; cursor++) {
     const current = queue[cursor];
-    const graph = traceVerifiedGraph(
-      { start: current.ref, direction: 'incoming', maxDepth: 1, maxNodes: 500, maxEdges: 1000 },
-      {
-        inspect: node,
-        adjacent: (ref, _direction, bound) => {
-          const links = recorded.filter((link) => link.target === ref);
-          return { links: links.slice(0, bound), truncated: links.length > bound };
-        },
-        status: () => 'valid'
-      }
-    );
-    if (
-      graph.truncated &&
-      graph.stops.some((stop) => ['node_limit', 'edge_limit'].includes(stop.reason))
-    )
-      resultLimit = true;
+    const sameFile = (left: string, right: string) => {
+      const a = chunks.get(left),
+        b = chunks.get(right);
+      return (
+        !!a &&
+        !!b &&
+        a.view.source.repoId === b.view.source.repoId &&
+        a.chunk.source_file === b.chunk.source_file
+      );
+    };
+    const savedLinks = recorded
+      .filter((link) => sameFile(link.target, current.ref))
+      .sort(
+        (a, b) =>
+          Number(b.target === current.ref) - Number(a.target === current.ref) ||
+          a.id.localeCompare(b.id)
+      );
     const neighbors = [
       ...(local.get(current.ref) ?? []).map((edge) => ({
         ref: edge.source,
@@ -582,24 +584,45 @@ export async function analyzeImpact(options: ImpactOptions): Promise<ImpactResul
         confidence: edge.proof ? ('deterministic' as const) : ('file-level' as const),
         evidenceRefs: edge.evidence,
         status: 'verified' as const,
+        matchLevel: edge.proof ? ('chunk' as const) : ('file' as const),
         linkId: undefined as string | undefined
       })),
-      ...graph.links
-        .filter((link) => link.target === current.ref)
-        .map((link) => ({
-          ref: link.source,
-          relation: link.type,
-          confidence:
-            link.provenance?.kind === 'deterministic' || !node(link.target).symbol
-              ? ('file-level' as const)
-              : ('saved-link' as const),
-          evidenceRefs: link.evidence.map((item) => item.ref),
-          status: link.status ?? 'verified',
-          linkId: link.id
-        }))
-    ];
+      ...savedLinks.map((link) => ({
+        ref: link.source,
+        relation: link.type,
+        matchLevel: link.target === current.ref ? ('chunk' as const) : ('file' as const),
+        confidence:
+          link.target !== current.ref ||
+          link.provenance?.kind === 'deterministic' ||
+          !node(link.target).symbol
+            ? ('file-level' as const)
+            : ('saved-link' as const),
+        evidenceRefs: link.evidence.map((item) => item.ref),
+        status: link.status ?? 'verified',
+        linkId: link.id
+      }))
+    ].sort((a, b) => Number(a.matchLevel === 'file') - Number(b.matchLevel === 'file'));
     for (const neighbor of neighbors) {
-      if (emitted.has(neighbor.ref)) continue;
+      const status =
+        current.status === 'stale' || neighbor.status === 'stale'
+          ? 'stale'
+          : current.status === 'proposed' || neighbor.status === 'proposed'
+            ? 'proposed'
+            : 'verified';
+      if (emitted.has(neighbor.ref)) {
+        const existing = impacted.find((item) => item.ref === neighbor.ref);
+        if (
+          existing?.matchLevel === 'file' &&
+          neighbor.matchLevel === 'chunk' &&
+          !current.fileLevel &&
+          existing.depth === current.depth + 1
+        ) {
+          Object.assign(existing, neighbor, { via: current.ref, status });
+          if (options.verbose)
+            existing.evidence = neighbor.evidenceRefs.map((ref) => node(ref).evidence);
+        }
+        continue;
+      }
       if (current.depth >= depth) {
         depthLimit = true;
         continue;
@@ -613,12 +636,8 @@ export async function analyzeImpact(options: ImpactOptions): Promise<ImpactResul
       impacted.push({
         ...neighbor,
         confidence: current.fileLevel ? 'file-level' : neighbor.confidence,
-        status:
-          current.status === 'stale' || neighbor.status === 'stale'
-            ? 'stale'
-            : current.status === 'proposed' || neighbor.status === 'proposed'
-              ? 'proposed'
-              : 'verified',
+        matchLevel: current.fileLevel ? 'file' : neighbor.matchLevel,
+        status,
         repo: target.project,
         viewId: target.viewId,
         projectId: target.projectId!,
@@ -659,6 +678,9 @@ export async function analyzeImpact(options: ImpactOptions): Promise<ImpactResul
     warnings.add(
       `${unknownRepos.length} repository view(s) have no recorded imports or links; their impact is unknown.`
     );
+  impacted.sort(
+    (a, b) => a.depth - b.depth || Number(a.matchLevel === 'file') - Number(b.matchLevel === 'file')
+  );
   const truncated = resultLimit || depthLimit;
   return {
     changes,

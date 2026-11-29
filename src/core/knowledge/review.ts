@@ -90,7 +90,14 @@ function withRecords<T>(options: KnowledgeReviewOptions, action: (rows: LocatedR
         for (const row of graph.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as Array<
           Record<string, unknown>
         >) {
-          const payload = JSON.parse(row.payload as string);
+          const payload = {
+            ...JSON.parse(row.payload as string),
+            status: row.status,
+            namespace: row.namespace,
+            expiresAt: row.expires_at,
+            verifiedAt: row.verified_at,
+            staleReason: row.stale_reason
+          };
           const viewIds: string[] = payload.viewIds ?? [
             ...new Set(payload.evidence.map((e: { viewId: string }) => e.viewId))
           ];
@@ -263,6 +270,16 @@ export function setKnowledgeStatus(
     return selected.map(({ record }) => ({
       ...record,
       status,
+      ...(record.payload
+        ? {
+            payload: {
+              ...record.payload,
+              status,
+              verifiedAt: status === 'verified' ? verifiedAt : record.verifiedAt,
+              staleReason: null
+            }
+          }
+        : {}),
       verifiedAt: status === 'verified' ? verifiedAt : record.verifiedAt,
       staleReason: null
     }));
@@ -497,7 +514,15 @@ export function promoteKnowledge(
             .get(identity, r.id)
         )
           throw new Error('Promotion conflicts with existing knowledge.');
-        return { row, payload, identity, at: Date.now() };
+        const at = Date.now();
+        Object.assign(payload, {
+          status: 'verified',
+          namespace: to,
+          expiresAt: null,
+          verifiedAt: at,
+          staleReason: null
+        });
+        return { row, payload, identity, at };
       });
       for (const db of new Set(plans.map((p) => p.row.db)))
         db.transaction(() => {

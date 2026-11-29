@@ -1,4 +1,5 @@
 import { Command, InvalidArgumentError } from 'commander';
+import { printTable } from '../utils/table.js';
 import {
   createBackup,
   listBackups,
@@ -41,7 +42,25 @@ export const backupCommand = new Command('backup')
 backupCommand
   .command('list')
   .description('List saved backups')
-  .action(async () => run(() => listBackups(), !!backupCommand.opts().json));
+  .action(async () => {
+    if (backupCommand.opts().json) await run(() => listBackups(), true);
+    else {
+      try {
+        printTable(
+          ['ID', 'CREATED', 'SCOPE', 'DATABASES'],
+          listBackups().map((b) => [
+            b.directory.split(/[\\/]/).at(-1)?.slice(-8),
+            b.manifest.startedAt,
+            JSON.stringify(b.manifest.scope),
+            b.manifest.databases.length
+          ])
+        );
+      } catch (error) {
+        console.error((error as Error).message);
+        process.exitCode = 1;
+      }
+    }
+  });
 backupCommand
   .command('verify <dir>')
   .description('Verify checksums and SQLite integrity')

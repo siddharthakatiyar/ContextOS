@@ -569,3 +569,53 @@ it('propagates protobuf message changes to RPC consumers outside the edited line
     expect.objectContaining({ ref: caller, relation: 'calls_api' })
   );
 });
+
+it('matches a deterministic import anchored to a sibling chunk and prefers exact links', async () => {
+  const target = ref(0, 'src/client.ts', 'createOrder');
+  const fileAnchor = ref(0, 'src/client.ts');
+  expect(fileAnchor).not.toBe(target);
+  const caller = ref(1, 'src/worker.ts', 'submitOrder');
+  const saved = graph.linkResolvedImport(
+    {
+      source: caller,
+      target: fileAnchor,
+      type: 'imports',
+      rationale: 'worker imports createOrder',
+      expectedGenerations: Object.fromEntries(
+        scope.views.map(({ source }) => [source.repoId, source.generation])
+      )
+    },
+    scope.views.map(({ source }) => source.repoId)
+  ).link;
+  const options = {
+    files: [
+      {
+        path: 'src/client.ts',
+        viewId: scope.views[0].source.repoId,
+        ranges: [{ start: 2, end: 3 }]
+      }
+    ],
+    scope: { ...scope, links: [saved] }
+  };
+  expect((await analyzeImpact(options)).impacted).toContainEqual(
+    expect.objectContaining({ ref: caller, matchLevel: 'file', confidence: 'file-level' })
+  );
+  const exact = link(caller, target);
+  expect(
+    (await analyzeImpact({ ...options, scope: { ...scope, links: [saved, exact] } })).impacted
+  ).toContainEqual(expect.objectContaining({ ref: caller, matchLevel: 'chunk', linkId: exact.id }));
+});
+
+it('finds contract consumers linked to the file anchor after an operation change', async () => {
+  const caller = ref(1, 'src/worker.ts', 'submitOrder');
+  const saved = link(caller, ref(0, 'openapi.yaml'), 'implements_contract');
+  const result = await analyzeImpact({
+    diff: 'diff --git a/openapi.yaml b/openapi.yaml\n--- a/openapi.yaml\n+++ b/openapi.yaml\n@@ -8 +8 @@\n-      operationId: createOrder\n+      operationId: createOrderV2\n',
+    viewId: scope.views[0].source.repoId,
+    scope: { ...scope, links: [saved] }
+  });
+  expect(result.changes[0].contracts?.length).toBeGreaterThan(0);
+  expect(result.impacted).toContainEqual(
+    expect.objectContaining({ ref: caller, matchLevel: 'file' })
+  );
+});

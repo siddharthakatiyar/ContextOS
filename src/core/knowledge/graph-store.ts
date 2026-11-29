@@ -315,15 +315,20 @@ export class GraphStore {
     // Evidence-free user decisions are not code claims, even on view removal.
     if ('provenance' in record && record.provenance === 'user' && !record.evidence.length)
       return false;
-    if (record.status === 'stale' && record.staleReason === reason) return false;
-    if (record.status !== 'stale') transitionStatus(record.status ?? 'verified', 'stale');
+    const userDecision = 'provenance' in record && record.provenance === 'user';
+    if (userDecision && record.status === 'stale') return false;
+    const status = userDecision ? 'verified' : 'stale';
+    reason = userDecision ? `needs review: ${reason}` : reason;
+    if (record.status === status && record.staleReason === reason) return false;
+    if (!userDecision && record.status !== 'stale')
+      transitionStatus(record.status ?? 'verified', 'stale');
     return this.db.transaction(() => {
-      record.status = 'stale';
+      record.status = status;
       record.staleReason = reason;
       const changed =
         this.db
-          .prepare(`UPDATE ${table} SET status='stale',stale_reason=?,payload=? WHERE id=?`)
-          .run(reason, JSON.stringify(record), record.id).changes > 0;
+          .prepare(`UPDATE ${table} SET status=?,stale_reason=?,payload=? WHERE id=?`)
+          .run(status, reason, JSON.stringify(record), record.id).changes > 0;
       if (changed) this.touch();
       return changed;
     })();
@@ -334,11 +339,15 @@ export class GraphStore {
     includeStale = false
   ): boolean {
     if (!knowledgeIsVisible(record, this.taskId)) return false;
+    if (record.status === 'stale') return includeStale;
     const status = this.evidenceStatus(record.evidence, (reason) =>
       this.markStale(table, record, reason)
     );
-    if (record.status === 'stale') return includeStale;
-    return status === 'valid';
+    return (
+      status === 'valid' ||
+      (includeStale && (record.status as string) === 'stale') ||
+      ('provenance' in record && record.provenance === 'user')
+    );
   }
   private records<T>(table: 'verified_links' | 'verified_facts'): T[] {
     return (this.db.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as StoredRow[]).map((row) =>
@@ -710,7 +719,11 @@ export class GraphStore {
     const now = Date.now();
     const result: VerifiedFact = {
       ...(input.identityKey ? { identityKey: input.identityKey } : {}),
-      ...this.metadata(input.provenance === 'user' ? { ...input, status: 'verified' } : input),
+      ...this.metadata(
+        input.provenance === 'user'
+          ? { ...input, status: input.status === 'stale' ? 'stale' : 'verified' }
+          : input
+      ),
       id: previous?.id ?? crypto.randomUUID(),
       content: input.content.trim(),
       scope: input.scope,
@@ -863,7 +876,7 @@ export class GraphStore {
   importKnowledge(
     data: { links?: VerifiedLink[]; facts?: VerifiedFact[] },
     viewIds: string[],
-    access: FactAccess = {}
+    access: FactAccess & { groupIds?: string[] } = {}
   ): void {
     this.db.transaction(() => {
       const validate = (record: VerifiedLink | VerifiedFact) => {
@@ -907,7 +920,13 @@ export class GraphStore {
             expectedGenerations: validate(fact)
           },
           viewIds,
-          access
+          {
+            ...access,
+            groupId:
+              fact.scope === 'group' && access.groupIds?.includes(fact.scopeId)
+                ? fact.scopeId
+                : access.groupId
+          }
         );
         this.restoreImportedIdentity('verified_facts', fact, saved);
       }

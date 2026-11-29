@@ -73,7 +73,7 @@ export async function executeGetContext(
     : [];
   const hiddenStale = matches.filter((f) => f.status === 'stale' && !opts.includeStale).length;
   const knowledgeHealth = hiddenStale
-    ? `${hiddenStale} stale facts hidden; run ctx_links include_stale or contextos verify --fix`
+    ? `${hiddenStale} stale facts hidden; run get_context include_stale:true or contextos verify`
     : undefined;
   const knowledgeFacts = matches
     .filter(

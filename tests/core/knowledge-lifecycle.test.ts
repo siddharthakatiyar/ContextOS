@@ -182,10 +182,13 @@ describe('review, rollback and lifecycle', () => {
   it('hides expired and foreign-task facts/links before limits and traversal, then sweeps with audit', async () => {
     const f = await fixture();
     try {
-      const expired = { namespace: 'session', expiresAt: Date.now() - 1, taskId: 'expired' };
+      const expiresAt = Date.now() - 1;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(expiresAt - 60000);
+      const expired = { namespace: 'session', expiresAt, taskId: 'expired' };
       const fact = f.graph.remember({ ...f.factInput, ...expired }, f.scope.repoIds);
       const link = f.graph.link({ ...f.linkInput, ...expired }, f.scope.repoIds);
       f.store.learnFact('Order creation expired legacy', 'general', expired);
+      clock.mockRestore();
       const privateFact = f.graph.remember(
         { ...f.factInput, namespace: 'task:secret' },
         f.scope.repoIds
@@ -239,10 +242,12 @@ describe('review, rollback and lifecycle', () => {
     try {
       const store = new SessionStore(f.db),
         session = store.createSession();
+      const expires = Date.now() - 1;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(expires - 60000);
       for (const [content, namespace, expiresAt] of [
-        ['public note', 'session', Date.now() + 10000],
-        ['expired note', 'session', Date.now() - 1],
-        ['private note', 'task:secret', Date.now() + 10000]
+        ['public note', 'session', expires + 10001],
+        ['expired note', 'session', expires],
+        ['private note', 'task:secret', expires + 10001]
       ] as const) {
         const event = store.addEvent({
           sessionId: session.id,
@@ -257,6 +262,7 @@ describe('review, rollback and lifecycle', () => {
           f.registry.home
         );
       }
+      clock.mockRestore();
       expect(store.getRecentEvents(session.id, 1).map((e) => e.content)).toEqual(['public note']);
       expect(store.searchSessionEvents('note').map((e) => e.content)).toEqual(['public note']);
       expect(store.getRecentEvents(session.id, 10, 'secret')).toHaveLength(2);
@@ -383,7 +389,8 @@ describe('review, rollback and lifecycle', () => {
         verifiedAt: expect.any(Number)
       });
       const rollback = f.cli('task', 'rollback', 'cli-task', '--json');
-      expect(rollback.status).toBe(1);
+      expect(rollback.status).toBe(0);
+      expect(JSON.parse(rollback.stdout).dryRun).toBe(true);
       expect(JSON.parse(rollback.stdout).preview.records[0].id).toBe(id);
       expect(listKnowledge(f.options)).toHaveLength(1);
       expect(f.cli('task', 'rollback', 'cli-task', '--dry-run', '--json').status).toBe(0);
@@ -520,7 +527,9 @@ it('runs expiry in an isolated daemon worker, including group user facts', async
   )) as typeof import('../../src/core/knowledge/expiry-scheduler.js');
   let scheduler: ReturnType<typeof startExpiryScheduler> | undefined;
   try {
-    f.store.learnFact('Expired worker legacy', 'general', { expiresAt: Date.now() - 1 });
+    const expiresAt = Date.now() - 1;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(expiresAt - 60000);
+    f.store.learnFact('Expired worker legacy', 'general', { expiresAt });
     const scope = f.registry.select({ group: f.group.id }, f.source.rootPath);
     const fact = f.graph.remember(
       {
@@ -529,11 +538,12 @@ it('runs expiry in an isolated daemon worker, including group user facts', async
         scope: 'group',
         scopeId: f.group.id,
         viewIds: scope.repoIds,
-        expiresAt: Date.now() - 1
+        expiresAt
       },
       scope.repoIds,
       { groupId: f.group.id }
     );
+    clock.mockRestore();
     scheduler = startExpiryScheduler(f.registry.home);
     const deadline = Date.now() + 15_000;
     while (

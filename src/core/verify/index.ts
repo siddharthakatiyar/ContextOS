@@ -240,16 +240,31 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
           add(item);
           continue;
         }
-        const reason = checks.find((c) => c.reason)?.reason;
+        const evidenceReason = checks.find((c) => c.reason)?.reason;
+        const userDecision = 'provenance' in record && record.provenance === 'user';
+        const reason =
+          evidenceReason && userDecision ? `needs review: ${evidenceReason}` : evidenceReason;
         const evidence = checks.map((c) => c.evidence!);
         const moved =
           !reason &&
           evidence.some(
             (e, i) => e.ref !== record.evidence[i].ref || e.fileHash !== record.evidence[i].fileHash
           );
-        item.outcome = reason ? 'stale' : moved ? 'evidence moved' : 'still-valid';
-        item.reason = reason;
-        const target = reason ? 'stale' : row.status === 'stale' ? 'verified' : row.status;
+        item.outcome = reason
+          ? userDecision
+            ? 'unverifiable'
+            : 'stale'
+          : moved
+            ? 'evidence moved'
+            : 'still-valid';
+        item.reason = evidenceReason;
+        const target = reason
+          ? userDecision
+            ? 'verified'
+            : 'stale'
+          : row.status === 'stale'
+            ? 'verified'
+            : row.status;
         if (target !== row.status) transitionStatus(row.status, target);
         item.status = target;
         if (moved)
@@ -260,7 +275,7 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
             ...record,
             status: target,
             staleReason: reason ?? null,
-            verifiedAt: reason ? row.verified_at : now
+            verifiedAt: target === 'proposed' ? null : reason ? row.verified_at : now
           };
           if (!reason) {
             updated.evidence = evidence;

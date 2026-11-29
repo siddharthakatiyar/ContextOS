@@ -168,12 +168,12 @@ describe('knowledge re-verification', { timeout: 30_000 }, () => {
     expect(graph.unlink(link.id, [source.repoId])).toBe(true);
     expect(graph.listLinks({ includeStale: true })).toEqual([]);
   });
-  it('persists verification timestamps and preserves proposed review status', async () => {
+  it('preserves proposed review status without a verification timestamp', async () => {
     store.prepare("UPDATE verified_facts SET status='proposed' WHERE id=?").run(fact.id);
     expect((await verify()).counts['still-valid']).toBe(1);
     expect(read()).toMatchObject({
       status: 'proposed',
-      verified_at: expect.any(Number),
+      verified_at: null,
       stale_reason: null
     });
     expect(getStalenessSummary(scope())).toMatchObject({

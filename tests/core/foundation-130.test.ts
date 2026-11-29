@@ -180,6 +180,7 @@ describe('knowledge write context', () => {
       author: 'env-author',
       model: 'env-model'
     });
+    const expires = Date.now() + 60000;
     expect(
       resolveKnowledgeWriteContext(
         {
@@ -188,7 +189,7 @@ describe('knowledge write context', () => {
           model: 'local',
           status: 'proposed',
           namespace: 'task',
-          expires_at: 123
+          expires_at: expires
         },
         env
       )
@@ -198,9 +199,11 @@ describe('knowledge write context', () => {
       model: 'local',
       status: 'proposed',
       namespace: 'task',
-      expiresAt: 123
+      expiresAt: expires
     });
-    expect(resolveKnowledgeWriteContext({ expiresAt: null, expires_at: 123 }, {})).toMatchObject({
+    expect(
+      resolveKnowledgeWriteContext({ expiresAt: null, expires_at: expires }, {})
+    ).toMatchObject({
       expiresAt: null
     });
     expect(() => knowledgeColumns({ expiresAt: 0.5 })).toThrow('integer timestamp');
@@ -350,7 +353,7 @@ it('constructs and indexes the reusable three-repository group and round-trips k
         status: 'proposed',
         namespace: 'task',
         expires_at: context.expiresAt,
-        verified_at: 7,
+        verified_at: null,
         stale_reason: 'fixture reason'
       })
     ]);

@@ -56,6 +56,8 @@ export function resolveKnowledgeWriteContext(
   if (!KNOWLEDGE_STATUSES.includes(result.status)) throw new Error('Invalid knowledge status.');
   if (result.expiresAt != null && !Number.isSafeInteger(result.expiresAt))
     throw new Error('expiresAt must be an integer timestamp in milliseconds.');
+  if (result.expiresAt != null && result.expiresAt <= Date.now())
+    throw new Error('expires_at must be in the future.');
   return result;
 }
 
@@ -79,7 +81,9 @@ export function resolveMcpKnowledgeWriteContext(
   context.author ??= options.clientName ?? 'mcp-client';
   context.status =
     params.provenance === 'user'
-      ? 'verified'
+      ? params.status === 'stale'
+        ? 'stale'
+        : 'verified'
       : (params.status ??
         (env.CONTEXTOS_REVIEW_MODE === '1' || options.review ? 'proposed' : 'verified'));
   return context;
@@ -127,7 +131,7 @@ export function knowledgeColumns(input: KnowledgeMetadata = {}): KnowledgeColumn
     status: context.status!,
     namespace: context.namespace!,
     expires_at: context.expiresAt ?? null,
-    verified_at: input.verifiedAt ?? null,
+    verified_at: context.status === 'proposed' ? null : (input.verifiedAt ?? null),
     stale_reason: input.staleReason ?? null
   };
 }
