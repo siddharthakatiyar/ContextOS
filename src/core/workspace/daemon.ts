@@ -152,6 +152,7 @@ export class WorkspaceDaemon {
       try {
         const setup = JSON.parse(buffer.subarray(0, newline).toString('utf8')) as {
           workspaceId: string;
+          sessionEnvironment?: NodeJS.ProcessEnv;
           activeRepoId?: string;
           cwd?: string;
           action?: string;
@@ -252,7 +253,8 @@ export class WorkspaceDaemon {
         );
         registerWorkspaceTools(server, this.runtime, {
           cwd: setup.cwd ?? source.rootPath,
-          workspace: workspace.name
+          workspace: workspace.name,
+          sessionEnvironment: setup.sessionEnvironment
         });
         this.clients.set(socket, server);
         if (this.idleTimer) clearTimeout(this.idleTimer);

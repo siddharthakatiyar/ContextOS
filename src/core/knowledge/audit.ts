@@ -33,9 +33,9 @@ export function recordKnowledgeOperation(
       id,
       at: Date.now(),
       ...(['accept', 'reject', 'promote', 'rollback'].includes(operation)
-        ? { reviewer: resolveKnowledgeWriteContext(context).author }
+        ? { reviewer: resolveKnowledgeWriteContext(context, {}).author }
         : {}),
-      ...resolveKnowledgeWriteContext(context)
+      ...resolveKnowledgeWriteContext(context, {})
     }) + '\n',
     { mode: 0o600 }
   );

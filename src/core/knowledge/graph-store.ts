@@ -420,7 +420,13 @@ export class GraphStore {
   ): { link: VerifiedLink; created: boolean } {
     if (input.type !== 'imports') throw new Error('The import resolver can only save imports.');
     return this.saveLink(
-      { ...input, author: 'contextos:deterministic', status: 'verified' },
+      {
+        ...input,
+        taskId: undefined,
+        model: undefined,
+        author: 'contextos:deterministic',
+        status: 'verified'
+      },
       permittedViewIds,
       {
         kind: 'deterministic',

@@ -548,3 +548,34 @@ it('runs expiry in an isolated daemon worker, including group user facts', async
     await f.cleanup();
   }
 }, 30000);
+
+it('previews skipped user decisions and requires --include-user to roll them back through CLI', async () => {
+  const f = await fixture();
+  try {
+    const decision = f.graph.remember(
+      {
+        content: 'User chose this architecture',
+        provenance: 'user',
+        scope: 'view',
+        scopeId: f.source.repoId,
+        viewIds: [f.source.repoId],
+        taskId: 'user-task'
+      },
+      [f.source.repoId]
+    );
+    const preview = f.cli('task', 'rollback', 'user-task', '--dry-run', '--json');
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(JSON.parse(preview.stdout).preview).toMatchObject({
+      count: 0,
+      skipped: [{ id: decision.id, reason: 'skipped (user decisions)' }]
+    });
+    expect(f.cli('task', 'rollback', 'user-task', '--yes', '--json').status).toBe(0);
+    expect(listKnowledge(f.options)).toContainEqual(expect.objectContaining({ id: decision.id }));
+    const included = f.cli('task', 'rollback', 'user-task', '--include-user', '--yes', '--json');
+    expect(included.status, included.stderr).toBe(0);
+    expect(JSON.parse(included.stdout).result).toMatchObject({ count: 1, skipped: [] });
+    expect(listKnowledge(f.options)).toEqual([]);
+  } finally {
+    await f.cleanup();
+  }
+}, 30000);

@@ -1,3 +1,4 @@
+import { withSessionEnvironment } from '../core/knowledge/session-context.js';
 import { workspaceToolRegistry } from './tool-registry.js';
 import path from 'node:path';
 
@@ -50,7 +51,12 @@ const failure = (error: unknown): CallToolResult => ({
 export function createWorkspaceToolContext(
   server: McpServer,
   runtime: WorkspaceRuntime,
-  options: { cwd: string; activeRepoId?: string; workspace?: string }
+  options: {
+    cwd: string;
+    activeRepoId?: string;
+    workspace?: string;
+    sessionEnvironment?: NodeJS.ProcessEnv;
+  }
 ) {
   const originalServer = server;
   server = {
@@ -59,7 +65,11 @@ export function createWorkspaceToolContext(
       originalServer.tool(name, description, schema, async (args) => {
         for (let attempt = 0; ; attempt++) {
           try {
-            return await runtime.withSnapshot(() => handler(args));
+            return await runtime.withSnapshot(() =>
+              options.sessionEnvironment
+                ? withSessionEnvironment(options.sessionEnvironment, () => handler(args))
+                : handler(args)
+            );
           } catch (error) {
             if (name !== 'get_context' || attempt > 0 || !(error instanceof ReadinessChangedError))
               return failure(error);

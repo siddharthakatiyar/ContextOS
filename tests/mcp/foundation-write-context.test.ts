@@ -103,7 +103,7 @@ it('persists MCP/environment and deterministic contexts, then round-trips the CL
     expect(learned.learnedLinks.length).toBeGreaterThan(0);
     expect(
       learned.learnedLinks.every(
-        (link) => link.taskId === 'resolver-task' && link.author === 'contextos:deterministic'
+        (link) => link.taskId === undefined && link.author === 'contextos:deterministic'
       )
     ).toBe(true);
     // A later deterministic pass must preserve an existing author's context.
@@ -116,7 +116,7 @@ it('persists MCP/environment and deterministic contexts, then round-trips the CL
         },
         f.sources.map((s) => s.repoId)
       ).link.taskId
-    ).toBe('resolver-task');
+    ).toBeUndefined();
     const legacyStore = new KnowledgeStore(aDb);
     legacyStore.learnFact('Foundation legacy choice', 'general', {
       taskId: 'legacy-task',

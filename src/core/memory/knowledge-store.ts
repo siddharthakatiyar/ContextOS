@@ -1,3 +1,4 @@
+import { knowledgeEnvironment } from '../knowledge/session-context.js';
 import { recordKnowledgeOperation } from '../knowledge/audit.js';
 import { DB } from '../storage/database.js';
 import crypto from 'crypto';
@@ -34,8 +35,8 @@ export class KnowledgeStore {
   private visibilityParams() {
     return [
       Date.now(),
-      (this.taskId ?? process.env.CONTEXTOS_TASK_ID)
-        ? `task:${this.taskId ?? process.env.CONTEXTOS_TASK_ID}`
+      (this.taskId ?? knowledgeEnvironment().CONTEXTOS_TASK_ID)
+        ? `task:${this.taskId ?? knowledgeEnvironment().CONTEXTOS_TASK_ID}`
         : ''
     ];
   }

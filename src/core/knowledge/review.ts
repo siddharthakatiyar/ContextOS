@@ -326,16 +326,27 @@ export function deleteKnowledge(
 
 export function deleteByTask(
   taskId: string,
-  options: KnowledgeReviewOptions & { dryRun?: boolean; expectedIds?: string[] } = {}
+  options: KnowledgeReviewOptions & {
+    dryRun?: boolean;
+    expectedIds?: string[];
+    includeUser?: boolean;
+  } = {}
 ) {
   if (!taskId.trim()) throw new Error('A non-empty task ID is required.');
-  const ids = listKnowledge({ ...options, taskId, includeExpired: true }).map((r) => r.id);
+  const records = listKnowledge({ ...options, taskId, includeExpired: true });
+  const skipped = options.includeUser
+    ? []
+    : records.filter((r) => r.payload?.provenance === 'user');
+  const ids = records.filter((r) => !skipped.includes(r)).map((r) => r.id);
   if (
     options.expectedIds &&
     JSON.stringify([...ids].sort()) !== JSON.stringify([...options.expectedIds].sort())
   )
     throw new Error('Task writes changed after preview; rerun rollback.');
-  return deleteKnowledge(ids, { ...options, operation: 'rollback' });
+  return {
+    ...deleteKnowledge(ids, { ...options, operation: 'rollback' }),
+    skipped: skipped.map((record) => ({ ...record, reason: 'skipped (user decisions)' }))
+  };
 }
 
 export function listTasks(options: KnowledgeReviewOptions = {}) {

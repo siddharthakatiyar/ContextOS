@@ -5,9 +5,13 @@ import net from 'node:net';
 import path from 'node:path';
 import { DB } from '../storage/database.js';
 import { loadConfig } from '../../config/index.js';
-import { BackgroundIndexer, INDEXER_VERSION } from '../daemon/background-indexer.js';
+import {
+  BackgroundIndexer,
+  INDEXER_VERSION,
+  discoverRepoFiles
+} from '../daemon/background-indexer.js';
 import { startWatcher, type ContextOSWatcher } from '../watcher/index.js';
-import { Indexer } from '../indexer/index.js';
+import { Indexer, indexFileHash } from '../indexer/index.js';
 import { backfillAllEmbeddings } from '../embeddings/index.js';
 import { GraphStore } from '../knowledge/graph-store.js';
 import { scheduleInfraImport } from '../infra/scheduler.js';
@@ -506,7 +510,35 @@ export class RepositoryRuntime {
           })
       });
     // Reconcile on every watcher startup: files may have changed while no owner was running.
-    await this.index(true);
+    const current = this.registry.resolve(this.source.repoId);
+    let changed = current.state !== 'ready' || current.configFingerprint !== this.fingerprint;
+    if (!changed) {
+      const saved = new Map(
+        (
+          this.db
+            .getInstance()
+            .prepare("SELECT path, hash FROM files WHERE layer='repo'")
+            .all() as { path: string; hash: string }[]
+        ).map((row) => [row.path, row.hash])
+      );
+      const files = await discoverRepoFiles(this.source.rootPath, this.config);
+      changed = files.length !== saved.size;
+      for (const file of files) {
+        if (changed) break;
+        try {
+          changed =
+            saved.get(file) !==
+            indexFileHash(
+              file,
+              fs.readFileSync(file, 'utf8'),
+              this.config.indexing?.infra !== false
+            );
+        } catch {
+          changed = true; // Let the full index report transient read failures.
+        }
+      }
+    }
+    if (changed) await this.index(true);
     this.watcher.flushBufferedEvents?.();
   }
   status(): Record<string, unknown> {

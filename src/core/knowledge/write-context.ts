@@ -1,3 +1,4 @@
+import { knowledgeEnvironment } from './session-context.js';
 import { loadConfig } from '../../config/index.js';
 import type Database from 'better-sqlite3';
 
@@ -29,7 +30,7 @@ export interface KnowledgeColumns {
 /** Explicit parameters override environment; missing values retain historical behavior. */
 export function resolveKnowledgeWriteContext(
   params: KnowledgeWriteContext & { task_id?: string; expires_at?: number | null } = {},
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = knowledgeEnvironment()
 ): KnowledgeWriteContext {
   const namespace = params.namespace ?? 'project';
   if (namespace === 'task:') throw new Error('Task namespaces require a non-empty task ID.');
@@ -68,14 +69,14 @@ export function resolveMcpKnowledgeWriteContext(
     env?: NodeJS.ProcessEnv;
   } = {}
 ): KnowledgeWriteContext {
-  const env = options.env ?? process.env;
+  const env = options.env ?? knowledgeEnvironment();
   const context = resolveKnowledgeWriteContext(params, {
     ...env,
     CONTEXTOS_SESSION_TTL_HOURS:
       env.CONTEXTOS_SESSION_TTL_HOURS ??
       (options.sessionTtlHours === undefined ? undefined : String(options.sessionTtlHours))
   });
-  context.author ??= options.clientName;
+  context.author ??= options.clientName ?? 'mcp-client';
   context.status =
     params.provenance === 'user'
       ? 'verified'
@@ -118,7 +119,7 @@ export function transitionStatus(from: KnowledgeStatus, to: KnowledgeStatus): Kn
 }
 
 export function knowledgeColumns(input: KnowledgeMetadata = {}): KnowledgeColumns {
-  const context = resolveKnowledgeWriteContext(input);
+  const context = resolveKnowledgeWriteContext(input, {});
   return {
     author: context.author ?? null,
     task_id: context.taskId ?? null,
@@ -162,7 +163,7 @@ export function migrateKnowledgeColumns(db: Database.Database, tables: readonly 
 /** Expiry and task isolation apply before ranking, limits, graph traversal or caching. */
 export function knowledgeIsVisible(
   input: KnowledgeWriteContext,
-  taskId = process.env.CONTEXTOS_TASK_ID,
+  taskId = knowledgeEnvironment().CONTEXTOS_TASK_ID,
   now = Date.now()
 ): boolean {
   return (

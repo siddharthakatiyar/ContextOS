@@ -1,3 +1,4 @@
+import { knowledgeEnvironment } from '../../core/knowledge/session-context.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { DB } from '../../core/storage/database.js';
@@ -119,7 +120,7 @@ export function registerGetContextTool(server: McpServer, dbs: DB[]) {
       include_stale
     }) => {
       try {
-        const cacheKey = `${task_id ?? process.env.CONTEXTOS_TASK_ID}|${include_stale}|${include_proposed}|${output_format}|${max_tokens}|${(layers || []).join(',')}|${prompt}`;
+        const cacheKey = `${task_id ?? knowledgeEnvironment().CONTEXTOS_TASK_ID}|${include_stale}|${include_proposed}|${output_format}|${max_tokens}|${(layers || []).join(',')}|${prompt}`;
         const cached = cacheGet(promptCache, cacheKey);
         if (cached) {
           return {

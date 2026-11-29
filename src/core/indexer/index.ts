@@ -26,9 +26,20 @@ import { EmbeddingsStore } from '../embeddings/embeddings-store.js';
 import { loadConfig } from '../../config/index.js';
 import { createIndexIgnore, IndexIgnore } from './ignore.js';
 
+/** Match the parser-version-aware hashes persisted in files. */
+export function indexFileHash(file: string, content: string, infrastructure: boolean): string {
+  return hashContent(
+    parseInfra(file, content)
+      ? `infra:${INFRA_PARSER_VERSION}:${infrastructure}:${content}`
+      : content
+  );
+}
+
 /** Skip files larger than this before reading (B25). Shared by bulk + watcher paths. */
 export const MAX_INDEXABLE_FILE_BYTES = 2 * 1024 * 1024; // 2MB
-const MAX_FILE_BYTES = MAX_INDEXABLE_FILE_BYTES;
+export function maxIndexableFileBytes(file: string): number {
+  return infraKind(file) === 'shell-script' ? 256 * 1024 : MAX_INDEXABLE_FILE_BYTES;
+}
 
 export interface IndexStats {
   filesProcessed: number;
@@ -155,7 +166,7 @@ export class Indexer {
     }
 
     // Cap file size before read (B25)
-    if (stat.size > (infraKind(filePath) === 'shell-script' ? 256 * 1024 : MAX_FILE_BYTES)) {
+    if (stat.size > maxIndexableFileBytes(filePath)) {
       await this.removeFileNow(filePath, layer);
       return {
         filesProcessed: 0,
@@ -191,11 +202,7 @@ export class Indexer {
     const config = loadConfig({ cwd: this.rootDir });
     const infra = parseInfra(filePath, content);
     // Infra-only hashes invalidate old partial/raw chunks without changing code/doc hashes.
-    const hash = hashContent(
-      infra
-        ? `infra:${INFRA_PARSER_VERSION}:${config.indexing?.infra !== false}:${content}`
-        : content
-    );
+    const hash = indexFileHash(filePath, content, config.indexing?.infra !== false);
 
     // Check if changed
     if (!this.filesRepo.isChanged(filePath, hash)) {

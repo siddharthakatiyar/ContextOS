@@ -58,7 +58,8 @@ it('answers discover, initialize, ping and tools/list locally while daemon start
       HOME: home,
       CONTEXTOS_REPO_ROOT: root,
       CONTEXTOS_SKIP_SETUP: '1',
-      CONTEXTOS_TEST_DAEMON_STARTUP_DELAY_MS: '2000'
+      CONTEXTOS_TEST_DAEMON_STARTUP_DELAY_MS: '2000',
+      CONTEXTOS_ALLOW_AGENT_REVIEW: '1'
     }
   });
   let buffer = '';
@@ -104,6 +105,13 @@ it('answers discover, initialize, ping and tools/list locally while daemon start
     'result.content'
   );
   expect(performance.now() - toolStart).toBeGreaterThan(2000);
+  const denied = await request(5, 'tools/call', {
+    name: 'ctx_review',
+    arguments: { action: 'accept', task_id: 'client-task' }
+  });
+  expect(denied).toHaveProperty('result.isError', true);
+  expect(JSON.stringify(denied)).toContain('Agent review mutations are disabled');
+
   // Compare the static frontend catalog with the running daemon's actual list.
   const socket = net.createConnection(path.join(home, '.contextos/runtime/daemon.sock'));
   await new Promise<void>((resolve, reject) => {

@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { createFixtureGroup } from '../helpers/create-fixture-group.js';
+import { deleteByTask } from '../../src/core/knowledge/review.js';
 import { importInfra, listInfra, INFRA_AUTHOR } from '../../src/core/infra/index.js';
 import { planInfra, type InfraChunk } from '../../src/core/infra/plan.js';
 import { parseInfra } from '../../src/core/parser/infra-parser.js';
@@ -14,6 +15,7 @@ let fixture: Awaited<ReturnType<typeof createFixtureGroup>> | undefined;
 afterEach(async () => {
   await fixture?.cleanup();
   fixture = undefined;
+  vi.unstubAllEnvs();
 });
 const compose = `services:
   app:
@@ -357,4 +359,33 @@ it('imports Terraform labels and attribute names without literal values', () => 
   expect(JSON.stringify(plan)).not.toContain('private-password');
   expect(JSON.stringify(plan)).not.toContain('private-source');
   expect(JSON.stringify(plan)).not.toContain('5432');
+});
+
+it('keeps infrastructure imports and verify sweeps outside ambient agent tasks', async () => {
+  const { scope, source, runtime } = await setup();
+  vi.stubEnv('CONTEXTOS_TASK_ID', 'ambient-task');
+  vi.stubEnv('CONTEXTOS_AUTHOR', 'ambient-agent');
+  vi.stubEnv('CONTEXTOS_MODEL', 'ambient-model');
+  await importInfra({ scope });
+  const rollback = { home: scope.home, scope: { sources: [source], repoIds: [source.repoId] } };
+  expect(deleteByTask('ambient-task', { ...rollback, dryRun: true }).count).toBe(0);
+  deleteByTask('ambient-task', rollback);
+  expect(listInfra(scope)).toHaveLength(12);
+  const db = new Database(path.join(scope.home, 'graph.db'), { readonly: true });
+  try {
+    for (const table of ['verified_facts', 'verified_links']) {
+      const rows = db.prepare(`SELECT author, task_id, model FROM ${table}`).all();
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows)
+        expect(row).toEqual({ author: INFRA_AUTHOR, task_id: null, model: null });
+    }
+  } finally {
+    db.close();
+  }
+  // The import entrypoint runs verification first; a subsequent changed-evidence pass
+  // must keep the same attribution and remain immune to task rollback.
+  fs.appendFileSync(path.join(source.rootPath, 'docker-compose.yml'), '\n# edited\n');
+  await runtime.index(true);
+  await importInfra({ scope });
+  expect(deleteByTask('ambient-task', { ...rollback, dryRun: true }).count).toBe(0);
 });

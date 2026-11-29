@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { glob } from 'glob';
 import { DB } from '../storage/database.js';
-import { Indexer, MAX_INDEXABLE_FILE_BYTES } from '../indexer/index.js';
+import { Indexer, maxIndexableFileBytes, MAX_INDEXABLE_FILE_BYTES } from '../indexer/index.js';
 import { createIndexIgnore } from '../indexer/ignore.js';
 import { getErrorMessage } from '../../utils/errors.js';
 import { canonicalDirectory, writePrivateStateFile } from '../../utils/secure-state.js';
@@ -12,6 +12,76 @@ import { isGeneratedFile } from '../../utils/file-heuristics.js';
 interface IndexConfig {
   ignorePatterns: string[];
   indexablePatterns: string[];
+}
+
+/** Shared inventory for startup reconciliation and full indexing. */
+export async function discoverRepoFiles(
+  projectDir: string,
+  config: IndexConfig
+): Promise<string[]> {
+  const indexIgnore = createIndexIgnore(projectDir, config.ignorePatterns || []);
+  const allRepoFiles = new Set<string>();
+  for (const pattern of config.indexablePatterns) {
+    const files = await glob(pattern, {
+      cwd: projectDir,
+      ignore: [...indexIgnore.globIgnore],
+      absolute: true,
+      nodir: true,
+      follow: false
+    });
+    for (const f of files) {
+      const lexicalPath = path.resolve(f);
+      let stat: fs.Stats;
+      try {
+        // Do not let a glob's symlink entry become authoritative. Indexer
+        // intentionally refuses symlinks, and retaining one here would
+        // preserve stale rows forever during reconciliation.
+        stat = fs.lstatSync(lexicalPath);
+        if (
+          !stat.isFile() ||
+          stat.isSymbolicLink() ||
+          stat.size > maxIndexableFileBytes(lexicalPath)
+        ) {
+          continue;
+        }
+      } catch (error) {
+        // An entry disappearing during a scan is absent. Other read
+        // failures are transient: keep the existing row until indexing
+        // gets a chance to retry it.
+        if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
+        allRepoFiles.add(lexicalPath);
+        continue;
+      }
+
+      let canonicalPath: string;
+      try {
+        canonicalPath = fs.realpathSync(lexicalPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
+        allRepoFiles.add(lexicalPath);
+        continue;
+      }
+      if (canonicalPath !== projectDir && !canonicalPath.startsWith(projectDir + path.sep)) {
+        continue;
+      }
+      if (indexIgnore.ignores(canonicalPath) || indexIgnore.ignores(lexicalPath)) continue;
+
+      // Keep permanently non-indexable content out of the authoritative
+      // set. If a read fails for another reason, treat it as transient and
+      // retain the path so a later scan can recover it.
+      try {
+        const content = fs.readFileSync(canonicalPath, 'utf8');
+        if (content.includes('\0')) continue;
+        if (isGeneratedFile(canonicalPath, content)) continue;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
+        allRepoFiles.add(canonicalPath);
+        continue;
+      }
+      allRepoFiles.add(canonicalPath);
+    }
+  }
+  return [...allRepoFiles];
 }
 
 export const INDEXER_VERSION = 3;
@@ -155,65 +225,8 @@ export class BackgroundIndexer {
           allRepoFiles.add(file);
         }
       }
-      for (const pattern of failedOnly ? [] : config.indexablePatterns) {
-        const files = await glob(pattern, {
-          cwd: this.projectDir,
-          ignore: [...indexIgnore.globIgnore],
-          absolute: true,
-          nodir: true,
-          follow: false
-        });
-        for (const f of files) {
-          const lexicalPath = path.resolve(f);
-          let stat: fs.Stats;
-          try {
-            // Do not let a glob's symlink entry become authoritative. Indexer
-            // intentionally refuses symlinks, and retaining one here would
-            // preserve stale rows forever during reconciliation.
-            stat = fs.lstatSync(lexicalPath);
-            if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_INDEXABLE_FILE_BYTES) {
-              continue;
-            }
-          } catch (error) {
-            // An entry disappearing during a scan is absent. Other read
-            // failures are transient: keep the existing row until indexing
-            // gets a chance to retry it.
-            if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
-            allRepoFiles.add(lexicalPath);
-            continue;
-          }
-
-          let canonicalPath: string;
-          try {
-            canonicalPath = fs.realpathSync(lexicalPath);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
-            allRepoFiles.add(lexicalPath);
-            continue;
-          }
-          if (
-            canonicalPath !== this.projectDir &&
-            !canonicalPath.startsWith(this.projectDir + path.sep)
-          ) {
-            continue;
-          }
-          if (indexIgnore.ignores(canonicalPath) || indexIgnore.ignores(lexicalPath)) continue;
-
-          // Keep permanently non-indexable content out of the authoritative
-          // set. If a read fails for another reason, treat it as transient and
-          // retain the path so a later scan can recover it.
-          try {
-            const content = fs.readFileSync(canonicalPath, 'utf8');
-            if (content.includes('\0')) continue;
-            if (isGeneratedFile(canonicalPath, content)) continue;
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
-            allRepoFiles.add(canonicalPath);
-            continue;
-          }
-          allRepoFiles.add(canonicalPath);
-        }
-      }
+      if (!failedOnly)
+        for (const file of await discoverRepoFiles(this.projectDir, config)) allRepoFiles.add(file);
 
       const files = Array.from(allRepoFiles);
       this.totalFiles = files.length;

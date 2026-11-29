@@ -1,3 +1,4 @@
+import { knowledgeEnvironment } from '../../core/knowledge/session-context.js';
 import { prepareFactForContext } from '../../core/knowledge/presentation.js';
 import {
   compactKnowledgeMetadata,
@@ -71,7 +72,7 @@ export default function register(c: WorkspaceToolContext): void {
         }
         const key = JSON.stringify([
           graphRevision,
-          args.task_id ?? process.env.CONTEXTOS_TASK_ID,
+          args.task_id ?? knowledgeEnvironment().CONTEXTOS_TASK_ID,
           args,
           scope.repoIds,
           scope.activeRepoId,
