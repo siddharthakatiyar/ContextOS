@@ -20,6 +20,7 @@ it.each([false, true])(
     for (const tool of tools) {
       if (['ctx_links', 'get_context', 'ctx_trace'].includes(tool.name)) {
         delete tool.inputSchema.properties?.include_stale;
+        if (tool.name === 'get_context') delete tool.inputSchema.properties?.verbose;
         delete tool.inputSchema.properties?.task_id;
       }
       if (

@@ -137,6 +137,9 @@ export function rankSavedKnowledge(
         facts.push(fact);
     }
   }
+  const needsReview = facts.filter((fact) => fact.staleReason?.startsWith('needs review:')).length;
+  if (needsReview)
+    result.knowledgeHealth = `${needsReview} user decision(s) need review; run contextos verify`;
   for (const fact of facts) {
     if (!options.includeProposed && fact.status === 'proposed') continue;
     const source =
@@ -240,7 +243,9 @@ export function rankSavedKnowledge(
     );
   }
   if (hiddenStale.size)
-    result.knowledgeHealth = `${hiddenStale.size} stale knowledge item${hiddenStale.size === 1 ? '' : 's'} hidden; run ctx_links include_stale or contextos verify --fix`;
+    result.knowledgeHealth =
+      (result.knowledgeHealth ? result.knowledgeHealth + '; ' : '') +
+      `${hiddenStale.size} stale knowledge item${hiddenStale.size === 1 ? '' : 's'} hidden; run get_context include_stale:true or contextos verify`;
   const state = (s: string) => (s === 'verified' ? 0 : s === 'proposed' ? 1 : 2);
   candidates.sort(
     (a, b) =>

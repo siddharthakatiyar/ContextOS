@@ -183,8 +183,17 @@ export const importCommand = new Command('import')
             local.value,
             (graph, registry) => {
               const source = registry.resolve(local.value);
+              const groupIds = registry
+                .groups()
+                .filter((group) =>
+                  registry
+                    .list(group.id, true)
+                    .some((member) => member.projectId === source.projectId)
+                )
+                .map((group) => group.id);
               graph.importKnowledge(importData.data.knowledge, [local.value], {
-                projectIds: [source.projectId]
+                projectIds: [source.projectId],
+                groupIds
               });
             },
             dbInstance

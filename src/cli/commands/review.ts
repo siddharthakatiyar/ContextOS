@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { printTable, excerpt } from '../utils/table.js';
 import {
   listKnowledge,
   setKnowledgeStatus,
@@ -30,7 +31,8 @@ function configure(command: Command) {
 }
 function run(action: () => unknown) {
   try {
-    console.log(JSON.stringify(action(), null, 2));
+    const result = action();
+    if (result !== undefined) console.log(JSON.stringify(result, null, 2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
@@ -50,12 +52,32 @@ configure(
     if (o.status && !['proposed', 'stale', 'verified'].includes(o.status))
       throw new Error('Invalid status');
     sweepExpiredKnowledge(optionsFor(o));
-    return listKnowledge({ ...optionsFor(o), status: o.status, taskId: o.task, author: o.author });
+    const rows = listKnowledge({
+      ...optionsFor(o),
+      status: o.status,
+      taskId: o.task,
+      author: o.author
+    });
+    if (o.json) return rows;
+    printTable(
+      ['ID', 'STATUS', 'AUTHOR', 'TASK', 'TEXT'],
+      rows.map((r) => [
+        r.id.slice(0, 8),
+        r.status,
+        r.author,
+        r.taskId,
+        excerpt(r.content ?? (r.payload?.rationale as string | undefined))
+      ])
+    );
+    return undefined;
   })
 );
 configure(reviewCommand.command('show <id>')).action((id: string, o: Options) =>
   run(() => {
-    const record = listKnowledge(optionsFor(o)).find((r) => r.id === id);
+    const matches = listKnowledge(optionsFor(o)).filter((r) => r.id.startsWith(id));
+    const record =
+      matches.find((r) => r.id === id) ?? (matches.length === 1 ? matches[0] : undefined);
+    if (!record && matches.length > 1) throw new Error(`Ambiguous knowledge ID prefix: ${id}`);
     if (!record) throw new Error(`Knowledge not found in selected scope: ${id}`);
     return record;
   })

@@ -282,3 +282,21 @@ describe('pre-migration backup helper', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Pre-migration backup failed'));
   });
 });
+
+it('resolves a symlinked user output parent before safety checks', async () => {
+  const alias = path.join(fixture.root, 'output-alias');
+  const actual = path.join(fixture.root, 'actual-output');
+  fs.mkdirSync(actual);
+  fs.chmodSync(actual, 0o755);
+  fs.symlinkSync(actual, alias, 'dir');
+  const result = await createBackup({ home, out: path.join(alias, 'backup'), indexes: false });
+  expect(result.directory).toBe(path.join(fs.realpathSync(actual), 'backup'));
+  expect(verifyBackup(result.directory).ok).toBe(true);
+  if (process.platform !== 'win32') expect(fs.statSync(actual).mode & 0o777).toBe(0o755);
+  const nested = await createBackup({
+    home,
+    out: path.join(alias, 'nested', 'backup'),
+    indexes: false
+  });
+  expect(verifyBackup(nested.directory).ok).toBe(true);
+});

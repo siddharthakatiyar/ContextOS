@@ -391,3 +391,23 @@ describe('infrastructure structural indexing', () => {
     }
   }, 60000);
 });
+
+it('omits empty compose fields while retaining populated build configuration', async () => {
+  const f = await createFixtureGroup();
+  try {
+    const document = parseInfra(
+      'compose.yaml',
+      'services:\n  db:\n    image: postgres:16\n  api:\n    build: {context: ., args: {MODE: test}}\n'
+    );
+    expect(JSON.parse(document!.sections.find((s) => s.name === 'db')!.content)).toEqual({
+      name: 'db',
+      image: 'postgres:16'
+    });
+    expect(JSON.parse(document!.sections.find((s) => s.name === 'api')!.content)).toEqual({
+      name: 'api',
+      build: { context: '.' }
+    });
+  } finally {
+    await f.cleanup();
+  }
+});

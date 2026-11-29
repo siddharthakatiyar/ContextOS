@@ -152,7 +152,15 @@ export function parseInfra(file: string, content: string): InfraDocument | undef
           command: command(service.command),
           entrypoint: command(service.entrypoint)
         };
-        sections.push(section(name, safeInfraLiteral(data), 1, lines.length));
+        const populated = Object.fromEntries(
+          Object.entries(data).filter(
+            ([, value]) =>
+              value !== undefined &&
+              value !== '' &&
+              !(value && typeof value === 'object' && Object.keys(value).length === 0)
+          )
+        );
+        sections.push(section(name, safeInfraLiteral(populated), 1, lines.length));
       }
     } else if (kind === 'k8s-resource') {
       const resources = yamlDocs(content).flatMap((v) =>

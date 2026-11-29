@@ -144,7 +144,8 @@ async function snapshot(
 ): Promise<BackupManifest> {
   assertNoSymlinkInPath(out);
   // Never merge into an existing backup or remove somebody else's output on failure.
-  ensurePrivateStateDir(path.dirname(out));
+  // A user-selected parent may be a shared directory such as /tmp. Keep its mode.
+  if (!fs.existsSync(path.dirname(out))) ensurePrivateStateDir(path.dirname(out));
   fs.mkdirSync(out, { mode: 0o700 });
   const manifest: BackupManifest = {
     formatVersion: 1,
@@ -199,7 +200,18 @@ export async function createBackup(
   const home = path.resolve(options.home ?? backupHome());
   const scope = options.scope ?? { kind: 'all' };
   const indexes = options.indexes ?? true;
-  const out = path.resolve(options.out ?? path.join(home, 'backups', uniqueName()));
+  let out = path.resolve(options.out ?? path.join(home, 'backups', uniqueName()));
+  if (options.out) {
+    let parent = path.dirname(out);
+    const missing: string[] = [];
+    while (!fs.existsSync(parent)) {
+      missing.unshift(path.basename(parent));
+      const next = path.dirname(parent);
+      if (next === parent) break;
+      parent = next;
+    }
+    out = path.join(fs.realpathSync(parent), ...missing, path.basename(out));
+  }
   const manifest = await snapshot(discoverBackupSources(home, scope, indexes), out, scope, indexes);
   return { directory: out, manifest };
 }

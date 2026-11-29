@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { printTable } from '../utils/table.js';
 import { deleteByTask, listTasks, reviewScope } from '../../core/knowledge/review.js';
 export const taskCommand = new Command('task').description(
   'Inspect task writes and roll them back'
@@ -15,8 +16,21 @@ function run(action: () => void) {
     process.exitCode = 1;
   }
 }
-scope(taskCommand.command('list')).action((o: { scope?: string }) =>
-  run(() => console.log(JSON.stringify(listTasks({ scope: reviewScope(o.scope) }), null, 2)))
+scope(taskCommand.command('list')).action((o: { scope?: string; json?: boolean }) =>
+  run(() => {
+    const rows = listTasks({ scope: reviewScope(o.scope) });
+    if (o.json) console.log(JSON.stringify(rows, null, 2));
+    else
+      printTable(
+        ['TASK', 'STATUS', 'AUTHOR', 'COUNT'],
+        rows.map((r) => [
+          r.taskId,
+          Object.keys(r.statuses).join(', '),
+          r.authors.join(', '),
+          r.count
+        ])
+      );
+  })
 );
 scope(
   taskCommand
@@ -32,11 +46,11 @@ scope(
     if (o.json) process.stdout.write(`{"preview":${JSON.stringify(preview)}`);
     else console.log(JSON.stringify(preview, null, 2));
     try {
-      if (o.dryRun) {
+      if (o.dryRun || !o.yes) {
         if (o.json) console.log(',"dryRun":true}');
+        else console.log('dry run — re-run with --yes to delete');
         return;
       }
-      if (!o.yes) throw new Error('Rollback requires --yes; no records deleted.');
       const result = deleteByTask(id, {
         ...options,
         expectedIds: preview.records.map((r) => r.id)
