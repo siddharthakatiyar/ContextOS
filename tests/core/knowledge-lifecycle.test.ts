@@ -417,6 +417,9 @@ describe('review, rollback and lifecycle', () => {
     const f = await fixture();
     const server = new McpServer({ name: 'lifecycle', version: 'test' });
     const client = new Client({ name: 'reviewer-agent', version: 'test' });
+    // Retrieval latency must not consume the ten-second visibility window.
+    // Keep real timers for MCP transport and advance only the expiry clock.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     try {
       registerWorkspaceTools(server, f.runtime, {
         cwd: f.source.rootPath,
@@ -443,13 +446,25 @@ describe('review, rollback and lifecycle', () => {
       expect(listKnowledge(f.options)).toContainEqual(
         expect.objectContaining({ id, namespace: 'task:mcp', expiresAt: expires })
       );
-      expect((await call('ctx_review', { action: 'list', task_id: 'mcp' })).isError).not.toBe(true);
+      const listed = await call('ctx_review', { action: 'list', task_id: 'mcp' });
+      expect(listed.isError).not.toBe(true);
+      expect(listed.structuredContent).toMatchObject({
+        total: 1,
+        records: [{ id, content: 'Order creation private MCP', namespace: 'task:mcp' }]
+      });
       const show = await call('ctx_review', { action: 'show', id });
       expect(
         (show.structuredContent as { record: { evidence: unknown[] } }).record.evidence
       ).toHaveLength(1);
+      expect(show.structuredContent).toMatchObject({
+        record: { id, content: 'Order creation private MCP' }
+      });
+      const ref = entityRef(f.source.repoId, 'fact', id);
+      // A visible proposal can be omitted by the compiler's low-score cutoff.
+      // Inspect candidate IDs so visibility does not depend on random chunk order.
       const withoutTask = await call('get_context', {
-        prompt: 'Order creation private MCP',
+        prompt: 'private MCP',
+        explain: true,
         layers: ['repo'],
         tier: 'full',
         include_proposed: true
@@ -457,16 +472,40 @@ describe('review, rollback and lifecycle', () => {
       expect(JSON.stringify(withoutTask.structuredContent)).not.toContain(
         'Order creation private MCP'
       );
+      expect(JSON.stringify(withoutTask.structuredContent)).not.toContain(ref);
       const withTask = await call('get_context', {
-        prompt: 'Order creation private MCP',
+        prompt: 'private MCP',
+        explain: true,
         layers: ['repo'],
         tier: 'full',
         include_proposed: true,
         task_id: 'mcp'
       });
-      expect(JSON.stringify(withTask.structuredContent)).toContain('Order creation private MCP');
+      const compilation = (
+        withTask.structuredContent as {
+          compilation: { includedChunks: { id: string }[]; omittedChunkIds: string[] };
+        }
+      ).compilation;
+      expect([
+        ...compilation.includedChunks.map((chunk) => chunk.id),
+        ...compilation.omittedChunkIds
+      ]).toContain(ref);
+      clock.mockReturnValue(expires);
+      const expired = await call('get_context', {
+        prompt: 'private MCP',
+        explain: true,
+        layers: ['repo'],
+        tier: 'full',
+        include_proposed: true,
+        task_id: 'mcp'
+      });
+      expect(JSON.stringify(expired.structuredContent)).not.toContain('Order creation private MCP');
+      expect(JSON.stringify(expired.structuredContent)).not.toContain(ref);
+      // Restore visibility for the remaining review/rollback assertions.
+      clock.mockReturnValue(expires - 10000);
       const hiddenProposal = await call('get_context', {
-        prompt: 'Order creation private MCP',
+        prompt: 'private MCP',
+        explain: true,
         layers: ['repo'],
         tier: 'full',
         task_id: 'mcp'
@@ -474,6 +513,7 @@ describe('review, rollback and lifecycle', () => {
       expect(JSON.stringify(hiddenProposal.structuredContent)).not.toContain(
         'Order creation private MCP'
       );
+      expect(JSON.stringify(hiddenProposal.structuredContent)).not.toContain(ref);
       vi.stubEnv('CONTEXTOS_ALLOW_AGENT_REVIEW', '0');
       for (const action of ['accept', 'reject', 'promote'])
         expect((await call('ctx_review', { action, ids: [id], to: 'project' })).isError).toBe(true);
@@ -512,6 +552,7 @@ describe('review, rollback and lifecycle', () => {
         ).structuredContent
       ).toMatchObject({ found: true });
     } finally {
+      clock.mockRestore();
       vi.unstubAllEnvs();
       await client.close();
       await server.close();

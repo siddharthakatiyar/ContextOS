@@ -1,3 +1,4 @@
+import { openGraphDatabase } from '../knowledge/graph-database.js';
 import Database from 'better-sqlite3';
 import { verificationInterval } from './scheduler.js';
 import fs from 'node:fs';
@@ -181,7 +182,7 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
     throw new Error('since must be an epoch millisecond timestamp');
   const report = emptyReport(dryRun);
   const session = new VerificationSession(options.scope);
-  const db = new Database(path.join(session.home, 'graph.db'));
+  const db = openGraphDatabase(path.join(session.home, 'graph.db'));
   db.pragma('busy_timeout = 0');
   const add = (item: VerificationItem) => {
     report.items.push(item);
@@ -401,7 +402,7 @@ function emptyCounts(): FreshnessCounts {
 /** Stored lifecycle counts only; does not trigger evidence validation or pruning. */
 export function getStalenessSummary(scope?: VerifyScope): StalenessSummary {
   const session = new VerificationSession(scope);
-  const db = new Database(path.join(session.home, 'graph.db'), { readonly: true });
+  const db = openGraphDatabase(path.join(session.home, 'graph.db'), true);
   const sources = session.registry
     .listAll()
     .filter((s) => !session.viewIds || session.viewIds.includes(s.repoId));

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
@@ -271,6 +271,59 @@ describe('indexed infrastructure import', () => {
     );
     await expect(importInfra({ scope })).rejects.toThrow(/changed since indexing/);
     expect(graphRows(scope.home)).toEqual([]);
+  });
+
+  it('initializes an existing empty graph before listing and importing', async () => {
+    const { scope } = await setup();
+    const file = path.join(scope.home, 'graph.db');
+    expect(fs.existsSync(file)).toBe(false);
+    new Database(file).close(); // A process opened the file but has not published its schema.
+    expect(listInfra(scope)).toEqual([]);
+    await importInfra({ scope });
+    expect(graphRows(scope.home)).toHaveLength(9);
+    expect(listInfra(scope)).toHaveLength(12);
+  });
+
+  it('waits for a concurrent graph initializer before reading its schema', async () => {
+    const { scope } = await setup();
+    const file = path.join(scope.home, 'graph.db');
+    const sqlite = new URL('../../node_modules/better-sqlite3/lib/index.js', import.meta.url).href;
+    // Publish the file while the first DDL transaction is still in progress.
+    // The stdout handshake forces the reader into the previously failing window.
+    const program = `import Database from ${JSON.stringify(sqlite)};
+      const db = new Database(${JSON.stringify(file)});
+      db.pragma('journal_mode = WAL');
+      db.exec('BEGIN IMMEDIATE; CREATE TABLE verified_links (id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, payload TEXT NOT NULL)');
+      process.stdout.write('initializing');
+      setTimeout(() => { db.exec('COMMIT'); db.close(); }, 500);`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', program], {
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let stderr = '';
+    child.stderr.on('data', (data) => {
+      stderr += data;
+    });
+    const done = new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        child.stdout.once('data', () => resolve());
+        child.once('error', reject);
+        child.once('exit', (code) =>
+          reject(new Error(`Initializer exited early: ${code}: ${stderr}`))
+        );
+      });
+      expect(listInfra(scope)).toEqual([]);
+      expect(await done, stderr).toBe(0);
+      await importInfra({ scope });
+      expect(graphRows(scope.home)).toHaveLength(9);
+      expect(listInfra(scope)).toHaveLength(12);
+    } finally {
+      child.kill();
+      await done;
+    }
   });
 
   it('runs the compiled CLI and automatically imports a completed generation in its worker', async () => {

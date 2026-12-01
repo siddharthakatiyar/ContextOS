@@ -1,3 +1,4 @@
+import { openGraphDatabase } from '../knowledge/graph-database.js';
 import { backupBeforeMigration } from '../backup/pre-migration.js';
 import Database from 'better-sqlite3';
 import crypto from 'node:crypto';
@@ -1369,7 +1370,7 @@ export class WorkspaceRegistry {
     // Graph implementation may add tables independently. Delete only recognized view ownership columns.
     const graphPath = path.join(this.home, 'graph.db');
     if (fs.existsSync(graphPath)) {
-      const graph = new Database(preparePrivateStateFile(graphPath));
+      const graph = openGraphDatabase(graphPath);
       try {
         const tables = graph
           .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")

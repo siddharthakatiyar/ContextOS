@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { openGraphDatabase } from '../knowledge/graph-database.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type GraphSource, type VerifiedLink, type Evidence } from '../knowledge/graph-store.js';
@@ -112,7 +112,7 @@ interface ImportRow {
 export function readImpactLinks(home: string, viewIds: string[]): VerifiedLink[] {
   const file = path.join(home, 'graph.db');
   if (!fs.existsSync(file)) return [];
-  const db = new Database(file, { readonly: true, fileMustExist: true });
+  const db = openGraphDatabase(file, true);
   try {
     const rows = db
       .prepare('SELECT payload,status,expires_at,stale_reason FROM verified_links ORDER BY id')

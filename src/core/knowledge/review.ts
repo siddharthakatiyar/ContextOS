@@ -1,5 +1,6 @@
 import { GraphStore, type Evidence } from './graph-store.js';
 import Database from 'better-sqlite3';
+import { openGraphDatabase } from './graph-database.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getContextOSHome } from '../storage/database.js';
@@ -64,7 +65,7 @@ function resolveScope(
   return registry.select(options.scope ?? {}, options.cwd ?? process.cwd());
 }
 
-/** Open only existing databases: review never initializes or migrates a project. */
+/** Open only existing databases; an existing graph file may still need schema initialization. */
 function withRecords<T>(options: KnowledgeReviewOptions, action: (rows: LocatedRecord[]) => T): T {
   const connections: Database.Database[] = [];
   let registry: WorkspaceRegistry | undefined;
@@ -77,14 +78,14 @@ function withRecords<T>(options: KnowledgeReviewOptions, action: (rows: LocatedR
             return resolveScope(options, registry);
           })();
     const rows: LocatedRecord[] = [];
-    const open = (file: string) => {
+    const open = (file: string, graph = false) => {
       if (!fs.existsSync(file)) return undefined;
-      const db = new Database(file, { fileMustExist: true });
+      const db = graph ? openGraphDatabase(file) : new Database(file, { fileMustExist: true });
       db.pragma('busy_timeout = 5000');
       connections.push(db);
       return db;
     };
-    const graph = open(path.join(options.home ?? getContextOSHome(), 'graph.db'));
+    const graph = open(path.join(options.home ?? getContextOSHome(), 'graph.db'), true);
     if (graph)
       for (const table of ['verified_facts', 'verified_links'] as const) {
         for (const row of graph.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as Array<

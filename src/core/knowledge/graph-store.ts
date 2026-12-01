@@ -1,9 +1,8 @@
-import { backupBeforeMigration } from '../backup/pre-migration.js';
+import { openGraphDatabase } from './graph-database.js';
 import { recordKnowledgeOperation } from './audit.js';
 import Database from 'better-sqlite3';
 import {
   knowledgeIsVisible,
-  migrateKnowledgeColumns,
   knowledgeColumns,
   transitionStatus,
   type KnowledgeMetadata,
@@ -18,7 +17,6 @@ import type { RepositorySource } from '../workspace/registry.js';
 import { entityRef, parseRef } from '../workspace/identity.js';
 import { hashContent } from '../../utils/hash.js';
 import { resolveWithinWorkspace } from '../../utils/fs-guard.js';
-import { preparePrivateStateFile, tightenPrivateStateFile } from '../../utils/secure-state.js';
 import { traceVerifiedGraph, type TraceOptions, type TraceResult } from './trace.js';
 import { readGitCommit } from '../../utils/git-head.js';
 import { infraKind, INFRA_PARSER_VERSION } from '../parser/infra-parser.js';
@@ -128,34 +126,7 @@ export class GraphStore {
   }
   private fileHashes = new Map<string, { stamp: string; hash: string }>();
   constructor(private options: GraphOptions) {
-    const file = preparePrivateStateFile(path.join(options.home ?? getContextOSHome(), 'graph.db'));
-    this.db = new Database(file);
-    tightenPrivateStateFile(file);
-    this.db.pragma('journal_mode = WAL');
-    this.db.pragma('busy_timeout = 5000');
-    const hasKnowledge = this.db
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('verified_links','verified_facts')"
-      )
-      .get();
-    this.db
-      .exec(`CREATE TABLE IF NOT EXISTS verified_links (id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS verified_facts (id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS graph_metadata (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
-      INSERT OR IGNORE INTO graph_metadata VALUES ('revision', 0);`);
-    const version = this.db
-      .prepare("SELECT value FROM graph_metadata WHERE key='schema_version'")
-      .get() as { value: number } | undefined;
-    if (!version || version.value < 1) {
-      if (hasKnowledge) backupBeforeMigration(file);
-      this.db.transaction(() => {
-        migrateKnowledgeColumns(this.db, ['verified_links', 'verified_facts']);
-        this.db.prepare("INSERT OR REPLACE INTO graph_metadata VALUES ('schema_version', 1)").run();
-      })();
-    }
-    this.db
-      .exec(`CREATE INDEX IF NOT EXISTS verified_links_source ON verified_links(json_extract(payload,'$.source'));
-      CREATE INDEX IF NOT EXISTS verified_links_target ON verified_links(json_extract(payload,'$.target'));`);
+    this.db = openGraphDatabase(path.join(options.home ?? getContextOSHome(), 'graph.db'));
   }
   close(): void {
     this.db.close();
