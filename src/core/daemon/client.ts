@@ -1,3 +1,4 @@
+import { captureSessionEnvironment } from '../knowledge/session-context.js';
 import net from 'net';
 import path from 'path';
 import fs from 'fs';
@@ -49,7 +50,12 @@ async function spawnDaemon(projectDir: string, workspace?: string): Promise<void
       cwd: projectDir,
       detached: true,
       stdio: 'ignore',
-      env: { ...process.env, CONTEXTOS_REPO_ROOT: projectDir }
+      env: {
+        ...process.env,
+        ...captureSessionEnvironment({}),
+        CONTEXTOS_ALLOW_AGENT_REVIEW: undefined,
+        CONTEXTOS_REPO_ROOT: projectDir
+      }
     });
     child.once('error', reject);
     child.once('spawn', () => {
@@ -114,6 +120,7 @@ export async function runDaemonClient(
   projectDir: string,
   workspace?: { name: string; id: string; activeRepoId: string }
 ): Promise<void> {
+  const sessionEnvironment = captureSessionEnvironment();
   await waitForUpgradeToFinish();
   const socketPath = workspace
     ? (await import('../workspace/daemon.js')).workspaceSocketPath()
@@ -159,7 +166,8 @@ export async function runDaemonClient(
         JSON.stringify({
           workspaceId: workspace.id,
           activeRepoId: workspace.activeRepoId,
-          cwd: activeRoot
+          cwd: activeRoot,
+          sessionEnvironment
         }) + '\n'
       );
     process.stdin.pipe(socket);

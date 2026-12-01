@@ -10,6 +10,9 @@ export interface DetectedIntent {
 }
 
 export interface RetrievalOptions {
+  includeProposed?: boolean;
+  includeStale?: boolean;
+  taskId?: string;
   selectedRepo?: boolean;
   limit?: number;
   maxChunks?: number;
@@ -80,12 +83,16 @@ export interface RetrievalExplanation {
 }
 
 export interface ScoredChunk extends Chunk {
+  author?: string;
+  taskId?: string;
+  status?: import('../knowledge/write-context.js').KnowledgeStatus;
   score: number;
   /** Internal containment signal used to prefer a retained child over its dropped parent. */
   parentDropped?: boolean;
 }
 
 export interface RetrievalResult {
+  knowledgeHealth?: string;
   knowledgeLinks?: import('../knowledge/graph-store.js').VerifiedLink[];
   learnedLinks?: import('../knowledge/graph-store.js').VerifiedLink[];
   linkSuggestions?: import('../knowledge/import-learning.js').LinkSuggestion[];
@@ -100,6 +107,8 @@ export interface RetrievalResult {
 }
 
 export interface ScoreChunksOptions {
+  /** Original query for explicit config/filename intent in noise scoring. */
+  prompt?: string;
   config?: import('../../config/types.js').ContextOSConfig;
   selectedRepo?: boolean;
   repoRoot?: string;

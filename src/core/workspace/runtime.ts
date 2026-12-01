@@ -1,14 +1,20 @@
 import crypto from 'node:crypto';
+import { infraFingerprint, INFRA_PATTERNS } from '../indexer/infra-fingerprint.js';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { DB } from '../storage/database.js';
 import { loadConfig } from '../../config/index.js';
-import { BackgroundIndexer, INDEXER_VERSION } from '../daemon/background-indexer.js';
+import {
+  BackgroundIndexer,
+  INDEXER_VERSION,
+  discoverRepoFiles
+} from '../daemon/background-indexer.js';
 import { startWatcher, type ContextOSWatcher } from '../watcher/index.js';
-import { Indexer } from '../indexer/index.js';
+import { Indexer, indexFileHash } from '../indexer/index.js';
 import { backfillAllEmbeddings } from '../embeddings/index.js';
 import { GraphStore } from '../knowledge/graph-store.js';
+import { scheduleInfraImport } from '../infra/scheduler.js';
 import {
   WorkspaceRegistry,
   type RepositorySource,
@@ -107,18 +113,25 @@ function checkoutIdentityReader(
     return `${gitDir}\n${head}\n${commit}`;
   };
 }
-export function configFingerprint(root: string): string {
+export function configFingerprint(root: string, includeInfrastructure = true): string {
   const config = loadConfig({ cwd: root, forceReload: true });
+  const infrastructure = includeInfrastructure
+    ? infraFingerprint(root, config)
+    : {
+        patterns: config.indexablePatterns.filter((p) => !INFRA_PATTERNS.includes(p)),
+        infra: undefined
+      };
   return crypto
     .createHash('sha256')
     .update(
       JSON.stringify({
-        patterns: config.indexablePatterns,
+        patterns: infrastructure.patterns,
         ignore: config.ignorePatterns,
         chunk: config.maxChunkTokens,
         symbol: config.maxSymbolChunkTokens,
         embeddings: config.embeddingsEnabled,
-        indexer: INDEXER_VERSION
+        indexer: INDEXER_VERSION === 3 ? 2 : INDEXER_VERSION, // Keep v3 upgrades scoped to infra views.
+        infra: infrastructure.infra
       })
     )
     .digest('hex');
@@ -133,6 +146,7 @@ export class RepositoryRuntime {
   private pending = new Set<Promise<unknown>>();
   private closing = false;
   private scan?: Promise<void>;
+  private watchJob?: Promise<void>;
   private acquisition?: Promise<Owner>;
   private leaseFile: string;
   private fingerprint: string;
@@ -384,6 +398,11 @@ export class RepositoryRuntime {
     if (prune) this.pruneKnowledge();
   }
   private pruneKnowledge(): void {
+    if (
+      this.config.indexing?.infra !== false &&
+      this.registry.resolve(this.source.repoId).state === 'ready'
+    )
+      scheduleInfraImport(this.registry.home, this.source.repoId);
     if (!fs.existsSync(path.join(this.registry.home, 'graph.db'))) return;
     if (this.registry.resolve(this.source.repoId).state !== 'ready') return;
     const graph = new GraphStore({
@@ -422,7 +441,10 @@ export class RepositoryRuntime {
       );
     this.scan = (async () => {
       this.registry.update(this.source.repoId, { state: 'indexing', lastError: null });
-      if (current.configFingerprint !== this.fingerprint)
+      if (
+        current.configFingerprint !== this.fingerprint &&
+        current.configFingerprint !== configFingerprint(this.source.rootPath, false)
+      )
         this.db.getInstance().prepare("UPDATE files SET hash='' WHERE layer='repo'").run();
       const indexer = new BackgroundIndexer(
         this.db,
@@ -469,8 +491,19 @@ export class RepositoryRuntime {
     return this.scan;
   }
   async watch(): Promise<void> {
+    if (this.closing) throw new Error('Repository runtime is closing');
+    if (this.watchJob) return this.watchJob;
+    this.watchJob = this.watchNow();
+    try {
+      await this.watchJob;
+    } finally {
+      this.watchJob = undefined;
+    }
+  }
+  private async watchNow(): Promise<void> {
     if (this.watcher) return;
     const owner = await this.acquire();
+    this.assertCurrent();
     if (owner.token !== this.owner?.token) {
       await this.remote(owner, { action: 'watch' });
       return;
@@ -489,7 +522,36 @@ export class RepositoryRuntime {
           })
       });
     // Reconcile on every watcher startup: files may have changed while no owner was running.
-    await this.index(true);
+    const current = this.registry.resolve(this.source.repoId);
+    let changed = current.state !== 'ready' || current.configFingerprint !== this.fingerprint;
+    if (!changed) {
+      const saved = new Map(
+        (
+          this.db
+            .getInstance()
+            .prepare("SELECT path, hash FROM files WHERE layer='repo'")
+            .all() as { path: string; hash: string }[]
+        ).map((row) => [row.path, row.hash])
+      );
+      const files = await discoverRepoFiles(this.source.rootPath, this.config);
+      this.assertCurrent();
+      changed = files.length !== saved.size;
+      for (const file of files) {
+        if (changed) break;
+        try {
+          changed =
+            saved.get(file) !==
+            indexFileHash(
+              file,
+              fs.readFileSync(file, 'utf8'),
+              this.config.indexing?.infra !== false
+            );
+        } catch {
+          changed = true; // Let the full index report transient read failures.
+        }
+      }
+    }
+    if (changed) await this.index(true);
     this.watcher.flushBufferedEvents?.();
   }
   status(): Record<string, unknown> {
@@ -514,6 +576,9 @@ export class RepositoryRuntime {
     this.closing = true;
     try {
       await this.acquisition?.catch(() => {});
+      // Startup inventory is asynchronous even when no full scan is needed.
+      // Drain it before closing the watcher and the database it reconciles.
+      await this.watchJob?.catch(() => {});
       await this.watcher?.close().catch(() => {});
       await this.scan?.catch(() => {});
       await this.watcher?.waitForIdle?.().catch(() => {});

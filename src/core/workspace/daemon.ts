@@ -1,3 +1,5 @@
+import { startExpiryScheduler } from '../knowledge/expiry-scheduler.js';
+import { startVerificationScheduler } from '../verify/scheduler.js';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import net from 'node:net';
@@ -51,6 +53,8 @@ export class WorkspaceDaemon {
   private refreshing = false;
   private token = crypto.randomUUID();
   private started = false;
+  private expiryScheduler?: { stop: () => Promise<void> };
+  private verificationScheduler?: { stop: () => Promise<void> };
   constructor(readonly name: string) {
     const root = workspaceStateDirectory(name);
     this.endpoint = workspaceSocketPath();
@@ -116,6 +120,8 @@ export class WorkspaceDaemon {
       this.refresh = setInterval(() => void refresh(), 5000);
       this.refresh.unref();
       this.scheduleIdleStop();
+      this.expiryScheduler = startExpiryScheduler(this.registry.home);
+      this.verificationScheduler = startVerificationScheduler(this.registry.home);
     } catch (error) {
       if (this.server.listening) {
         await new Promise<void>((resolve) => this.server.close(() => resolve()));
@@ -146,6 +152,7 @@ export class WorkspaceDaemon {
       try {
         const setup = JSON.parse(buffer.subarray(0, newline).toString('utf8')) as {
           workspaceId: string;
+          sessionEnvironment?: NodeJS.ProcessEnv;
           activeRepoId?: string;
           cwd?: string;
           action?: string;
@@ -246,7 +253,8 @@ export class WorkspaceDaemon {
         );
         registerWorkspaceTools(server, this.runtime, {
           cwd: setup.cwd ?? source.rootPath,
-          workspace: workspace.name
+          workspace: workspace.name,
+          sessionEnvironment: setup.sessionEnvironment
         });
         this.clients.set(socket, server);
         if (this.idleTimer) clearTimeout(this.idleTimer);
@@ -307,6 +315,8 @@ export class WorkspaceDaemon {
   stop(): Promise<void> {
     return (this.closing ??= (async () => {
       try {
+        await this.expiryScheduler?.stop();
+        await this.verificationScheduler?.stop();
         if (this.refresh) clearInterval(this.refresh);
         if (this.idleTimer) clearTimeout(this.idleTimer);
         if (this.server.listening) this.server.close();

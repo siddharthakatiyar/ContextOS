@@ -1,4 +1,6 @@
+import { backupBeforeMigration } from '../backup/pre-migration.js';
 import Database from 'better-sqlite3';
+import { migrateKnowledgeColumns } from '../knowledge/write-context.js';
 import { getErrorMessage } from '../../utils/errors.js';
 
 export const SCHEMA_SQL = `
@@ -503,7 +505,19 @@ function migrateToV7(db: Database.Database): void {
   setSchemaVersion(db, 7);
 }
 
+function migrateToV8(db: Database.Database): void {
+  migrateKnowledgeColumns(db, ['knowledge_facts']);
+  setSchemaVersion(db, 8);
+}
+
 export function applyMigrations(db: Database.Database) {
+  const hasFiles = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='files'")
+    .get();
+  const hasVersion = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_version'")
+    .get();
+  if (hasFiles && (!hasVersion || getSchemaVersion(db) < 8)) backupBeforeMigration(db.name);
   // First ensure schema_version table exists
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY);
@@ -630,6 +644,7 @@ export function applyMigrations(db: Database.Database) {
       }
     }
     if (getSchemaVersion(db) === 6) migrateToV7(db);
+    if (getSchemaVersion(db) === 7) migrateToV8(db);
   });
 
   runMigrations();

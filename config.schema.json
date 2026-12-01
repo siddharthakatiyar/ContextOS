@@ -4,6 +4,19 @@
   "description": "ContextOS configuration: ~/.contextos/config.json globally, with per-project overrides in ~/.contextos/projects/<project-id>/config.json. Legacy project .contextos/config.json is read for compatibility.",
   "type": "object",
   "properties": {
+    "knowledge": {
+      "type": "object",
+      "properties": {
+        "review": { "type": "boolean", "default": false },
+        "sessionTtlHours": { "type": "number", "exclusiveMinimum": 0, "default": 24 }
+      },
+      "additionalProperties": false
+    },
+    "indexing": {
+      "type": "object",
+      "properties": { "infra": { "type": "boolean", "default": true } },
+      "additionalProperties": false
+    },
     "dbPath": {
       "type": "string",
       "description": "Selected project/worktree view database, managed by the registry under ~/.contextos/projects/<project-id>/views/<view-id>/index.db. Legacy project .contextos/index.db is a migration source."

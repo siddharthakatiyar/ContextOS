@@ -43,7 +43,8 @@ Object.assign(env, {
   USERPROFILE: home,
   INIT_CWD: legacy,
   CONTEXTOS_EMBEDDINGS: '0',
-  CONTEXTOS_SKIP_SETUP: '0',
+  CONTEXTOS_SKIP_SETUP: '1',
+  CONTEXTOS_GLOBAL_INSTRUCTIONS: '0',
   CONTEXTOS_AUTO_PATCH_REEXEC: '1',
   ONNXRUNTIME_NODE_INSTALL: 'skip',
   PATH: [path.join(prefix, 'bin'), fakeBin, env.PATH].join(path.delimiter)
@@ -65,14 +66,19 @@ const results = [];
 const clients = [];
 const startedAt = new Date().toISOString();
 let cli;
-const run = (command, args, cwd = legacy, timeout = 60_000) =>
+const run = (command, args, cwd = legacy, timeout = 60_000, overrides = {}) =>
   execFileSync(command, args, {
     cwd,
-    env,
+    env: { ...env, ...overrides },
     encoding: 'utf8',
     timeout,
     maxBuffer: 8 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe']
+  });
+// Install hooks stay disabled; only this explicit migration clears the opt-out.
+const setup = () =>
+  run(process.execPath, [cli, 'setup', '--upgrade', '--no-index', '--json'], legacy, 60_000, {
+    CONTEXTOS_SKIP_SETUP: '0'
   });
 const command = (args, cwd) => run(process.execPath, [cli, ...args], cwd);
 const json = (args, cwd) => JSON.parse(command(args, cwd));
@@ -148,32 +154,39 @@ try {
     path.join(home, '.claude/CLAUDE.md'),
     'Preserve user-written global guidance.\n'
   );
-  await check('global npm install runs migration and preserves user instructions', () => {
-    run(
-      'npm',
-      ['install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', archive],
-      legacy,
-      300_000
-    );
-    cli = path.join(prefix, 'lib/node_modules/@siddharthakatiyar/contextos/dist/bin/contextos.js');
-    assert.equal(command(['--version']).trim(), version);
-    assert.ok(fs.existsSync(path.join(prefix, 'bin/contextos')));
-    assert.equal(json(['setup', '--check', '--json']).status, 'registered');
-    assert.match(
-      fs.readFileSync(path.join(legacy, 'CLAUDE.md'), 'utf8'),
-      /Preserve user-written project guidance/
-    );
-    assert.match(
-      fs.readFileSync(path.join(home, '.claude/CLAUDE.md'), 'utf8'),
-      /Preserve user-written global guidance/
-    );
-    assert.equal(
-      fs.readFileSync(path.join(home, '.claude/CLAUDE.md'), 'utf8'),
-      'Preserve user-written global guidance.\n'
-    );
-    assert.ok(!fs.existsSync(path.join(home, '.codex/AGENTS.md')));
-    assert.ok(!fs.existsSync(path.join(home, '.claude/AGENTS.md')));
-  });
+  await check(
+    'global npm install and explicit setup migrate and preserve user instructions',
+    () => {
+      run(
+        'npm',
+        ['install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', archive],
+        legacy,
+        300_000
+      );
+      cli = path.join(
+        prefix,
+        'lib/node_modules/@siddharthakatiyar/contextos/dist/bin/contextos.js'
+      );
+      assert.equal(command(['--version']).trim(), version);
+      assert.ok(fs.existsSync(path.join(prefix, 'bin/contextos')));
+      setup();
+      assert.equal(json(['setup', '--check', '--json']).status, 'registered');
+      assert.match(
+        fs.readFileSync(path.join(legacy, 'CLAUDE.md'), 'utf8'),
+        /Preserve user-written project guidance/
+      );
+      assert.match(
+        fs.readFileSync(path.join(home, '.claude/CLAUDE.md'), 'utf8'),
+        /Preserve user-written global guidance/
+      );
+      assert.equal(
+        fs.readFileSync(path.join(home, '.claude/CLAUDE.md'), 'utf8'),
+        'Preserve user-written global guidance.\n'
+      );
+      assert.ok(!fs.existsSync(path.join(home, '.codex/AGENTS.md')));
+      assert.ok(!fs.existsSync(path.join(home, '.claude/AGENTS.md')));
+    }
+  );
   await check('global instructions change only after explicit enable', () => {
     assert.ok(
       json(['enable', '--dry-run', '--json']).results.some(
@@ -223,12 +236,17 @@ try {
     await check(
       'live previous-release daemon is replaced automatically and knowledge survives',
       async () => {
+        // Start the baseline from legacy storage, not a database already migrated
+        // by the release under test: old releases cannot write the new schema.
+        command(['daemon', 'stop', '--all']);
+        fs.rmSync(path.join(home, '.contextos'), { recursive: true, force: true });
         run(
           'npm',
           ['install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', previousArchive],
           legacy,
           300_000
         );
+        setup();
         const previousVersion = command(['--version']).trim();
         assert.notEqual(previousVersion, version);
         const client = new Client({ name: 'live-upgrade-check', version });
@@ -247,7 +265,7 @@ try {
           name: 'ctx_remember',
           arguments: { content: 'LiveUpgradeMemorySurvives', provenance: 'user' }
         });
-        assert.ok(!remembered.isError);
+        assert.ok(!remembered.isError, JSON.stringify(remembered.content));
         const pidFile = path.join(home, '.contextos/runtime/daemon.pid');
         const oldPid = Number(fs.readFileSync(pidFile, 'utf8'));
         run(
@@ -256,6 +274,7 @@ try {
           legacy,
           300_000
         );
+        setup();
         assert.equal(command(['--version']).trim(), version);
         let alive = true;
         try {

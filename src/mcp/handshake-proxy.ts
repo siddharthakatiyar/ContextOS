@@ -26,7 +26,9 @@ export async function runHandshakeProxy(): Promise<void> {
   let closed = false;
   let activeClient: Client | undefined;
   const connect = async () => {
-    const client = new Client({ name: 'contextos-proxy', version: getPackageVersion() });
+    const client = new Client(
+      server.getClientVersion() ?? { name: 'mcp-client', version: 'unknown' }
+    );
     activeClient = client;
     client.onclose = () => {
       if (activeClient === client) {

@@ -57,7 +57,7 @@ export class SessionManager {
     return null;
   }
 
-  public async getSessionContext(): Promise<SessionChunk[]> {
+  public async getSessionContext(taskId?: string): Promise<SessionChunk[]> {
     const chunks: SessionChunk[] = [];
 
     // 1. Git branch context (cached)
@@ -74,13 +74,20 @@ export class SessionManager {
     }
 
     // 2. Recent session events (only actionable ones, ignore prompt/retrieval echo)
-    const recentEvents = this.sessionStore.getRecentEvents(this.sessionId, 10);
+    // Session notes stay private to their own session (client isolation); expiry and
+    // task visibility still apply. Promote a note to share it across sessions.
+    const recentEvents = this.sessionStore.getRecentEvents(this.sessionId, 10, taskId);
     if (recentEvents && recentEvents.length > 0) {
       const filteredEvents = recentEvents.filter(
         (e) => e.eventType === 'system_response' || e.eventType === 'error'
       );
       if (filteredEvents.length > 0) {
-        const eventContent = filteredEvents.map((e) => `[${e.eventType}]: ${e.content}`).join('\n');
+        const eventContent = filteredEvents
+          .map(
+            (e) =>
+              `[${e.eventType}${e.namespace ? '; namespace=' + e.namespace : ''}]: ${e.content}`
+          )
+          .join('\n');
         chunks.push({
           id: `session:events:${this.sessionId}`,
           content: `Recent session context:\n${eventContent}`,

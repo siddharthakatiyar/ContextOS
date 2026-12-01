@@ -1301,6 +1301,9 @@ export function compressChunks(
     const mustKeep = new Set(filteredChunks.slice(0, 5).map((c) => c.id));
     const keepChunks = filteredChunks.slice();
     filteredChunks = filteredChunks.filter((c) => {
+      // Retrieval admits stale knowledge only on explicit opt-in. Its low lifecycle
+      // rank must not make the code score cutoff silently discard it.
+      if (c.sourceFile === 'memory.fact' && c.status === 'stale') return true;
       if (mustKeep.has(c.id) || (c.score || 0) >= cutoff) return true;
       // Keep exact identifier hits even when far below the leader
       if (c.symbolName && idSet.has(c.symbolName.toLowerCase())) return true;

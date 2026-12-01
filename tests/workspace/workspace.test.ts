@@ -128,6 +128,9 @@ describe('retrieval readiness transitions', () => {
       arguments: { content: 'LiveUpgradeMemorySurvives', provenance: 'user' }
     });
     const search = vi.spyOn(RetrievalEngine.prototype, 'retrieve');
+    // Startup skips unchanged inventories. Make reconciliation necessary while
+    // preserving the indexed content used by this retrieval.
+    fs.appendFileSync(path.join(source.rootPath, 'payment.ts'), '\n// offline edit\n');
     let release!: () => void;
     let started!: () => void;
     const blocked = new Promise<void>((resolve) => (release = resolve));

@@ -1,4 +1,15 @@
+import { backupBeforeMigration } from '../backup/pre-migration.js';
+import { recordKnowledgeOperation } from './audit.js';
 import Database from 'better-sqlite3';
+import {
+  knowledgeIsVisible,
+  migrateKnowledgeColumns,
+  knowledgeColumns,
+  transitionStatus,
+  type KnowledgeMetadata,
+  type KnowledgeWriteContext,
+  type KnowledgeColumns
+} from './write-context.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +21,7 @@ import { resolveWithinWorkspace } from '../../utils/fs-guard.js';
 import { preparePrivateStateFile, tightenPrivateStateFile } from '../../utils/secure-state.js';
 import { traceVerifiedGraph, type TraceOptions, type TraceResult } from './trace.js';
 import { readGitCommit } from '../../utils/git-head.js';
+import { infraKind, INFRA_PARSER_VERSION } from '../parser/infra-parser.js';
 
 export const LINK_TYPES = [
   'imports',
@@ -30,7 +42,8 @@ export interface Evidence {
   chunkHash: string;
   generation: number;
 }
-export interface VerifiedLink {
+export interface VerifiedLink extends KnowledgeMetadata {
+  identityKey?: string;
   id: string;
   source: string;
   target: string;
@@ -38,11 +51,12 @@ export interface VerifiedLink {
   rationale: string;
   evidence: Evidence[];
   /** Missing on historical records, which were agent verified. */
-  provenance?: { kind: 'agent' | 'deterministic'; resolver?: string };
+  provenance?: { kind: 'agent' | 'deterministic' | 'code'; resolver?: string };
   createdAt: number;
   updatedAt: number;
 }
-export interface VerifiedFact {
+export interface VerifiedFact extends KnowledgeMetadata {
+  identityKey?: string;
   id: string;
   content: string;
   scope: 'view' | 'project' | 'group';
@@ -62,7 +76,9 @@ export interface GraphOptions {
   home?: string;
   resolve: (viewId: string) => GraphSource;
 }
-export interface LinkInput {
+export interface LinkInput extends KnowledgeMetadata {
+  provenance?: VerifiedLink['provenance'];
+  identityKey?: string;
   source: string;
   target: string;
   type: LinkType;
@@ -74,7 +90,8 @@ export interface FactAccess {
   projectIds?: string[];
   groupId?: string;
 }
-export interface FactInput {
+export interface FactInput extends KnowledgeMetadata {
+  identityKey?: string;
   content: string;
   scope: VerifiedFact['scope'];
   scopeId: string;
@@ -86,9 +103,29 @@ export interface FactInput {
 }
 type StoredRow = { id: string; payload: string };
 
-/** Only established knowledge is stored. Freshness checks remove unsupported records on reads. */
+export function linkIdentity(
+  input: Pick<LinkInput, 'source' | 'target' | 'type' | 'author' | 'identityKey' | 'namespace'>
+): string {
+  const ns = input.namespace && input.namespace !== 'project' ? [input.namespace] : [];
+  return input.identityKey
+    ? JSON.stringify([
+        'named-link',
+        input.author,
+        [...new Set([parseRef(input.source)?.repoId, parseRef(input.target)?.repoId])].sort(),
+        input.type,
+        input.identityKey,
+        ...ns
+      ])
+    : JSON.stringify([input.source, input.target, input.type, ...ns]);
+}
+
+/** Persistent knowledge metadata; existing evidence freshness checks still govern reads. */
 export class GraphStore {
   private db: Database.Database;
+  private taskId: string | undefined;
+  setTaskContext(taskId?: string): void {
+    this.taskId = taskId;
+  }
   private fileHashes = new Map<string, { stamp: string; hash: string }>();
   constructor(private options: GraphOptions) {
     const file = preparePrivateStateFile(path.join(options.home ?? getContextOSHome(), 'graph.db'));
@@ -96,11 +133,26 @@ export class GraphStore {
     tightenPrivateStateFile(file);
     this.db.pragma('journal_mode = WAL');
     this.db.pragma('busy_timeout = 5000');
+    const hasKnowledge = this.db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('verified_links','verified_facts')"
+      )
+      .get();
     this.db
       .exec(`CREATE TABLE IF NOT EXISTS verified_links (id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS verified_facts (id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS graph_metadata (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
       INSERT OR IGNORE INTO graph_metadata VALUES ('revision', 0);`);
+    const version = this.db
+      .prepare("SELECT value FROM graph_metadata WHERE key='schema_version'")
+      .get() as { value: number } | undefined;
+    if (!version || version.value < 1) {
+      if (hasKnowledge) backupBeforeMigration(file);
+      this.db.transaction(() => {
+        migrateKnowledgeColumns(this.db, ['verified_links', 'verified_facts']);
+        this.db.prepare("INSERT OR REPLACE INTO graph_metadata VALUES ('schema_version', 1)").run();
+      })();
+    }
     this.db
       .exec(`CREATE INDEX IF NOT EXISTS verified_links_source ON verified_links(json_extract(payload,'$.source'));
       CREATE INDEX IF NOT EXISTS verified_links_target ON verified_links(json_extract(payload,'$.target'));`);
@@ -133,7 +185,11 @@ export class GraphStore {
     const stamp = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
     const cached = this.fileHashes.get(file);
     if (cached?.stamp === stamp) return cached.hash;
-    const hash = hashContent(fs.readFileSync(file, 'utf8'));
+    const content = fs.readFileSync(file, 'utf8');
+    // D1 versions infra file hashes; evidence freshness must use the same input.
+    const hash = hashContent(
+      infraKind(file, content) ? `infra:${INFRA_PARSER_VERSION}:true:${content}` : content
+    );
     if (this.fileHashes.size >= 512) this.fileHashes.clear();
     this.fileHashes.set(file, { stamp, hash });
     return hash;
@@ -201,7 +257,14 @@ export class GraphStore {
       generation: source.generation
     };
   }
-  private evidenceStatus(evidence: Evidence[]): 'valid' | 'invalid' | 'unavailable' {
+  private evidenceStatus(
+    evidence: Evidence[],
+    invalid?: (reason: string) => void
+  ): 'valid' | 'invalid' | 'unavailable' {
+    const fail = (reason: string) => {
+      invalid?.(reason);
+      return 'invalid' as const;
+    };
     let unavailable = false;
     for (const item of evidence) {
       try {
@@ -220,7 +283,7 @@ export class GraphStore {
           current.chunkHash !== item.chunkHash ||
           current.file !== item.file
         )
-          return 'invalid';
+          return fail('content changed');
       } catch (error) {
         const message = error instanceof Error ? error.message : '';
         if (
@@ -228,10 +291,13 @@ export class GraphStore {
           message.includes('changed since indexing') ||
           message.includes('escapes its registered')
         )
-          return 'invalid';
+          return fail(
+            message.includes('chunk does not exist') ? 'chunk removed' : 'content changed'
+          );
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           try {
-            if (fs.existsSync(this.options.resolve(item.viewId).source.rootPath)) return 'invalid';
+            if (fs.existsSync(this.options.resolve(item.viewId).source.rootPath))
+              return fail('file deleted');
           } catch {
             /* temporarily unavailable source */
           }
@@ -241,18 +307,92 @@ export class GraphStore {
     }
     return unavailable ? 'unavailable' : 'valid';
   }
+  private markStale(
+    table: 'verified_links' | 'verified_facts',
+    record: VerifiedLink | VerifiedFact,
+    reason: string
+  ): boolean {
+    // Evidence-free user decisions are not code claims, even on view removal.
+    if ('provenance' in record && record.provenance === 'user' && !record.evidence.length)
+      return false;
+    const userDecision = 'provenance' in record && record.provenance === 'user';
+    if (userDecision && record.status === 'stale') return false;
+    const status = userDecision ? 'verified' : 'stale';
+    reason = userDecision ? `needs review: ${reason}` : reason;
+    if (record.status === status && record.staleReason === reason) return false;
+    if (!userDecision && record.status !== 'stale')
+      transitionStatus(record.status ?? 'verified', 'stale');
+    return this.db.transaction(() => {
+      record.status = status;
+      record.staleReason = reason;
+      const changed =
+        this.db
+          .prepare(`UPDATE ${table} SET status=?,stale_reason=?,payload=? WHERE id=?`)
+          .run(status, reason, JSON.stringify(record), record.id).changes > 0;
+      if (changed) this.touch();
+      return changed;
+    })();
+  }
   private visible(
     table: 'verified_links' | 'verified_facts',
-    record: VerifiedLink | VerifiedFact
+    record: VerifiedLink | VerifiedFact,
+    includeStale = false
   ): boolean {
-    const status = this.evidenceStatus(record.evidence);
-    if (status === 'invalid') this.remove(table, record.id);
-    return status === 'valid';
+    if (!knowledgeIsVisible(record, this.taskId)) return false;
+    if (record.status === 'stale') return includeStale;
+    const status = this.evidenceStatus(record.evidence, (reason) =>
+      this.markStale(table, record, reason)
+    );
+    return (
+      status === 'valid' ||
+      (includeStale && (record.status as string) === 'stale') ||
+      ('provenance' in record && record.provenance === 'user')
+    );
   }
   private records<T>(table: 'verified_links' | 'verified_facts'): T[] {
-    return (
-      this.db.prepare(`SELECT id,payload FROM ${table} ORDER BY id`).all() as StoredRow[]
-    ).map((row) => JSON.parse(row.payload) as T);
+    return (this.db.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as StoredRow[]).map((row) =>
+      this.decode<T>(row)
+    );
+  }
+  private decode<T>(row: { payload: string } & Partial<KnowledgeColumns>): T {
+    return {
+      ...JSON.parse(row.payload),
+      author: row.author ?? undefined,
+      taskId: row.task_id ?? undefined,
+      model: row.model ?? undefined,
+      status: row.status ?? 'verified',
+      namespace: row.namespace ?? 'project',
+      expiresAt: row.expires_at ?? null,
+      verifiedAt: row.verified_at ?? null,
+      staleReason: row.stale_reason ?? null
+    } as T;
+  }
+  private metadata(input: KnowledgeMetadata): KnowledgeMetadata {
+    const c = knowledgeColumns(input);
+    return {
+      author: c.author ?? undefined,
+      taskId: c.task_id ?? undefined,
+      model: c.model ?? undefined,
+      status: c.status,
+      namespace: c.namespace,
+      expiresAt: c.expires_at,
+      verifiedAt: c.verified_at,
+      staleReason: c.stale_reason
+    };
+  }
+  private saveMetadata(
+    table: 'verified_links' | 'verified_facts',
+    id: string,
+    input: KnowledgeMetadata
+  ): void {
+    const columns = knowledgeColumns(input);
+    this.db
+      .prepare(
+        `UPDATE ${table} SET ${Object.keys(columns)
+          .map((key) => `${key}=@${key}`)
+          .join(',')} WHERE id=@id`
+      )
+      .run({ id, ...columns });
   }
   private remove(table: 'verified_links' | 'verified_facts', id: string): boolean {
     const changed = this.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id).changes > 0;
@@ -270,22 +410,32 @@ export class GraphStore {
           ? record.evidence.filter((item) => options.affectedViewIds!.includes(item.viewId))
           : record.evidence;
         if (options.affectedViewIds && !evidence.length) continue;
-        if (this.evidenceStatus(evidence) === 'invalid' && this.remove(table, record.id)) count++;
+        this.evidenceStatus(evidence, (reason) => {
+          if (this.markStale(table, record, reason)) count++;
+        });
       }
     }
     return count;
   }
   link(input: LinkInput, permittedViewIds: string[]): VerifiedLink {
-    return this.saveLink(input, permittedViewIds, { kind: 'agent' }).link;
+    return this.saveLink(input, permittedViewIds, {
+      kind: input.provenance?.kind === 'code' ? 'code' : 'agent'
+    }).link;
   }
-  /** Internal resolver entrypoint: never overwrite a live agent-authored connection. */
+  /** Internal resolver entrypoint: never overwrite a live verified agent-authored connection. */
   linkResolvedImport(
     input: LinkInput,
     permittedViewIds: string[]
   ): { link: VerifiedLink; created: boolean } {
     if (input.type !== 'imports') throw new Error('The import resolver can only save imports.');
     return this.saveLink(
-      input,
+      {
+        ...input,
+        taskId: undefined,
+        model: undefined,
+        author: 'contextos:deterministic',
+        status: 'verified'
+      },
       permittedViewIds,
       {
         kind: 'deterministic',
@@ -302,11 +452,10 @@ export class GraphStore {
   ): { link: VerifiedLink; created: boolean } {
     if (!LINK_TYPES.includes(input.type)) throw new Error('Unsupported relationship type.');
     if (!input.rationale.trim()) throw new Error('A verified connection requires a rationale.');
-    const identity = JSON.stringify([input.source, input.target, input.type]);
-    const old = this.db
-      .prepare('SELECT payload FROM verified_links WHERE identity=?')
-      .get(identity) as { payload: string } | undefined;
-    const previous = old ? (JSON.parse(old.payload) as VerifiedLink) : undefined;
+    const identity = linkIdentity(input);
+    const old = this.db.prepare('SELECT * FROM verified_links WHERE identity=?').get(identity) as
+      { payload: string } | undefined;
+    const previous = old ? this.decode<VerifiedLink>(old) : undefined;
     const refs = [...new Set([input.source, input.target, ...(input.evidenceRefs ?? [])])];
     for (const ref of refs) {
       const viewId = this.assertScope(ref, permittedViewIds);
@@ -318,6 +467,7 @@ export class GraphStore {
       insertOnly &&
       previous &&
       previous.evidence.every((item) => permittedViewIds.includes(item.viewId)) &&
+      previous.status === 'verified' &&
       this.visible('verified_links', previous)
     )
       return { link: previous, created: false };
@@ -326,6 +476,8 @@ export class GraphStore {
     );
     const now = Date.now();
     const result: VerifiedLink = {
+      ...(input.identityKey ? { identityKey: input.identityKey } : {}),
+      ...this.metadata(input),
       id: previous?.id ?? crypto.randomUUID(),
       source: input.source,
       target: input.target,
@@ -339,23 +491,29 @@ export class GraphStore {
     return this.db.transaction(() => {
       const change = this.db
         .prepare(
-          insertOnly
-            ? 'INSERT INTO verified_links VALUES (?,?,?) ON CONFLICT(identity) DO NOTHING'
-            : 'INSERT INTO verified_links VALUES (?,?,?) ON CONFLICT(identity) DO UPDATE SET payload=excluded.payload'
+          insertOnly && !previous
+            ? "INSERT INTO verified_links (id,identity,payload) VALUES (?,?,?) ON CONFLICT(identity) DO UPDATE SET payload=excluded.payload WHERE verified_links.status='proposed'"
+            : 'INSERT INTO verified_links (id,identity,payload) VALUES (?,?,?) ON CONFLICT(identity) DO UPDATE SET payload=excluded.payload'
         )
         .run(result.id, identity, JSON.stringify(result));
       if (!change.changes) {
         const winner = this.db
-          .prepare('SELECT payload FROM verified_links WHERE identity=?')
+          .prepare('SELECT * FROM verified_links WHERE identity=?')
           .get(identity) as { payload: string };
-        return { link: JSON.parse(winner.payload) as VerifiedLink, created: false };
+        return { link: this.decode<VerifiedLink>(winner), created: false };
       }
+      this.saveMetadata('verified_links', result.id, result);
       this.touch();
       return { link: result, created: true };
     })();
   }
   listLinks(
-    options: { viewIds?: string[]; refs?: string[]; excludeIds?: Set<string> } = {}
+    options: {
+      viewIds?: string[];
+      refs?: string[];
+      excludeIds?: Set<string>;
+      includeStale?: boolean;
+    } = {}
   ): VerifiedLink[] {
     return this.records<VerifiedLink>('verified_links')
       .filter(
@@ -366,18 +524,21 @@ export class GraphStore {
             options.refs.includes(link.source) ||
             options.refs.includes(link.target))
       )
-      .filter((link) => this.visible('verified_links', link));
+      .filter((link) => this.visible('verified_links', link, options.includeStale));
   }
   expand(
     refs: string[],
     permittedViewIds: string[],
     limit = 12,
-    excludeIds?: Set<string>
+    excludeIds?: Set<string>,
+    includeProposed = false
   ): { links: VerifiedLink[]; refs: string[] } {
-    const links = this.listLinks({ viewIds: permittedViewIds, refs, excludeIds }).slice(
-      0,
-      Math.max(0, Math.min(limit, 100))
-    );
+    const links = this.listLinks({ viewIds: permittedViewIds, refs, excludeIds })
+      .filter(
+        (link) => link.status === 'verified' || (includeProposed && link.status === 'proposed')
+      )
+      .sort((a, b) => Number(a.status !== 'verified') - Number(b.status !== 'verified'))
+      .slice(0, Math.max(0, Math.min(limit, 100)));
     return {
       links,
       refs: [...new Set(links.flatMap((link) => [link.source, link.target]))].filter(
@@ -388,10 +549,11 @@ export class GraphStore {
   getLink(id: string, permittedViewIds: string[]): VerifiedLink | undefined {
     const link = this.records<VerifiedLink>('verified_links').find((item) => item.id === id);
     link?.evidence.forEach((item) => this.assertScope(item.ref, permittedViewIds));
-    return link;
+    return link && knowledgeIsVisible(link, this.taskId) ? link : undefined;
   }
-  unlink(id: string, permittedViewIds: string[]): boolean {
+  unlink(id: string, permittedViewIds: string[], context: KnowledgeWriteContext = {}): boolean {
     if (!this.getLink(id, permittedViewIds)) return false;
+    recordKnowledgeOperation('unlink', id, context, this.options.home);
     return this.remove('verified_links', id);
   }
   trace(options: TraceOptions, permittedViewIds: string[]): TraceResult {
@@ -400,7 +562,21 @@ export class GraphStore {
     return traceVerifiedGraph(options, {
       inspect: (ref) => {
         const view = this.assertScope(ref, permittedViewIds);
-        const evidence = this.captureEvidence(ref);
+        let evidence: Evidence;
+        let stale = false;
+        try {
+          evidence = this.captureEvidence(ref);
+        } catch (error) {
+          const saved = options.includeStale
+            ? this.listLinks({ viewIds: permittedViewIds, refs: [ref], includeStale: true })
+                .filter((link) => link.status === 'stale')
+                .flatMap((link) => link.evidence)
+                .find((e) => e.ref === ref)
+            : undefined;
+          if (!saved) throw error;
+          evidence = saved;
+          stale = true;
+        }
         const { source, db } = this.options.resolve(view);
         const chunk = db
           .prepare('SELECT symbol_name,start_line,end_line FROM chunks WHERE id=?')
@@ -411,6 +587,7 @@ export class GraphStore {
         };
         return {
           ref,
+          ...(stale ? { status: 'stale' as const } : {}),
           viewId: view,
           projectId: source.projectId,
           project: source.name,
@@ -418,9 +595,9 @@ export class GraphStore {
           branch: source.branch ?? null,
           head: source.head ?? null,
           relativePath: path.relative(source.rootPath, evidence.file).split(path.sep).join('/'),
-          symbol: chunk.symbol_name ?? undefined,
-          startLine: chunk.start_line ?? undefined,
-          endLine: chunk.end_line ?? undefined,
+          symbol: chunk?.symbol_name ?? undefined,
+          startLine: chunk?.start_line ?? undefined,
+          endLine: chunk?.end_line ?? undefined,
           evidence
         };
       },
@@ -432,12 +609,21 @@ export class GraphStore {
               ? "json_extract(payload,'$.target')=@ref"
               : "(json_extract(payload,'$.source')=@ref OR json_extract(payload,'$.target')=@ref)";
         const rows = this.db
-          .prepare(`SELECT payload FROM verified_links WHERE ${clause} ORDER BY id`)
+          .prepare(
+            `SELECT * FROM verified_links WHERE ${clause} ORDER BY CASE status WHEN 'verified' THEN 0 WHEN 'proposed' THEN 1 ELSE 2 END,id`
+          )
           .iterate({ ref });
         const links: VerifiedLink[] = [];
         for (const row of rows) {
-          const link = JSON.parse((row as StoredRow).payload) as VerifiedLink;
+          const link = this.decode<VerifiedLink>(row as StoredRow);
+          if (!knowledgeIsVisible(link, this.taskId)) continue;
           if (!link.evidence.every((item) => permittedViewIds.includes(item.viewId))) continue;
+          if (
+            link.status !== 'verified' &&
+            !(options.includeProposed && link.status === 'proposed') &&
+            !(options.includeStale && link.status === 'stale')
+          )
+            continue;
           if (options.relationships && !options.relationships.includes(link.type)) continue;
           links.push(link);
           if (links.length > limit) break;
@@ -446,7 +632,13 @@ export class GraphStore {
       },
       sameFile: (ref, limit) => {
         const parsed = parseRef(ref)!;
-        const evidence = this.captureEvidence(ref);
+        let evidence: Evidence;
+        try {
+          evidence = this.captureEvidence(ref);
+        } catch (error) {
+          if (options.includeStale) return { refs: [], truncated: false };
+          throw error;
+        }
         const { db } = this.options.resolve(parsed.repoId);
         const rows = db
           .prepare('SELECT id FROM chunks WHERE source_file=? AND id<>? ORDER BY start_line,id')
@@ -459,6 +651,8 @@ export class GraphStore {
           if (
             !connections.some(
               (link) =>
+                (link.status === 'verified' ||
+                  (options.includeProposed && link.status === 'proposed')) &&
                 (!options.relationships || options.relationships.includes(link.type)) &&
                 (options.direction === 'incoming'
                   ? link.target === candidate
@@ -474,9 +668,10 @@ export class GraphStore {
         return { refs: refs.slice(0, limit), truncated: refs.length > limit };
       },
       status: (link) => {
-        const status = this.evidenceStatus(link.evidence);
-        if (status === 'invalid') this.remove('verified_links', link.id);
-        return status;
+        const status = this.evidenceStatus(link.evidence, (reason) =>
+          this.markStale('verified_links', link, reason)
+        );
+        return link.status === 'stale' ? 'invalid' : status;
       }
     });
   }
@@ -513,14 +708,22 @@ export class GraphStore {
     const identity = JSON.stringify([
       input.scope,
       input.scopeId,
-      input.content.trim().toLocaleLowerCase()
+      ...(input.identityKey
+        ? ['named-fact', input.author, input.identityKey]
+        : [input.content.trim().toLocaleLowerCase()]),
+      ...(input.namespace && input.namespace !== 'project' ? [input.namespace] : [])
     ]);
-    const old = this.db
-      .prepare('SELECT payload FROM verified_facts WHERE identity=?')
-      .get(identity) as { payload: string } | undefined;
-    const previous = old ? (JSON.parse(old.payload) as VerifiedFact) : undefined;
+    const old = this.db.prepare('SELECT * FROM verified_facts WHERE identity=?').get(identity) as
+      { payload: string } | undefined;
+    const previous = old ? this.decode<VerifiedFact>(old) : undefined;
     const now = Date.now();
     const result: VerifiedFact = {
+      ...(input.identityKey ? { identityKey: input.identityKey } : {}),
+      ...this.metadata(
+        input.provenance === 'user'
+          ? { ...input, status: input.status === 'stale' ? 'stale' : 'verified' }
+          : input
+      ),
       id: previous?.id ?? crypto.randomUUID(),
       content: input.content.trim(),
       scope: input.scope,
@@ -535,16 +738,23 @@ export class GraphStore {
     this.db.transaction(() => {
       this.db
         .prepare(
-          'INSERT INTO verified_facts VALUES (?,?,?) ON CONFLICT(identity) DO UPDATE SET payload=excluded.payload'
+          'INSERT INTO verified_facts (id,identity,payload) VALUES (?,?,?) ON CONFLICT(identity) DO UPDATE SET payload=excluded.payload'
         )
         .run(result.id, identity, JSON.stringify(result));
+      this.saveMetadata('verified_facts', result.id, result);
       this.touch();
     })();
     return result;
   }
   searchFacts(
     prompt: string,
-    options: { viewIds: string[]; projectIds?: string[]; groupId?: string; limit?: number }
+    options: {
+      viewIds: string[];
+      projectIds?: string[];
+      groupId?: string;
+      limit?: number;
+      includeStale?: boolean;
+    }
   ): VerifiedFact[] {
     const terms = prompt.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? [];
     return this.records<VerifiedFact>('verified_facts')
@@ -560,7 +770,7 @@ export class GraphStore {
             ? options.projectIds?.includes(fact.scopeId)
             : options.groupId === fact.scopeId;
       })
-      .filter((fact) => this.visible('verified_facts', fact))
+      .filter((fact) => this.visible('verified_facts', fact, options.includeStale))
       .map((fact) => ({
         fact,
         score: terms.reduce(
@@ -569,11 +779,22 @@ export class GraphStore {
         )
       }))
       .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score || a.fact.id.localeCompare(b.fact.id))
+      .sort(
+        (a, b) =>
+          Number(a.fact.status === 'stale') - Number(b.fact.status === 'stale') ||
+          Number(a.fact.status !== 'verified') - Number(b.fact.status !== 'verified') ||
+          b.score - a.score ||
+          a.fact.id.localeCompare(b.fact.id)
+      )
       .slice(0, options.limit ?? 5)
       .map((item) => item.fact);
   }
-  forget(id: string, permittedViewIds: string[], access: FactAccess = {}): boolean {
+  forget(
+    id: string,
+    permittedViewIds: string[],
+    access: FactAccess = {},
+    context: KnowledgeWriteContext = {}
+  ): boolean {
     const fact = this.records<VerifiedFact>('verified_facts').find((item) => item.id === id);
     if (!fact) return false;
     if (fact.provenance === 'user' && fact.scope === 'project') {
@@ -587,7 +808,129 @@ export class GraphStore {
         throw new Error('Fact belongs to a group outside the selected scope.');
     } else if (fact.viewIds.some((view) => !permittedViewIds.includes(view)))
       throw new Error('Fact belongs to views outside the selected scope.');
+    recordKnowledgeOperation('forget', id, context, this.options.home);
     return this.remove('verified_facts', id);
+  }
+  /** Export only knowledge wholly owned by the selected views, preserving provenance. */
+  exportKnowledge(
+    viewIds: string[],
+    includeStale = false
+  ): { links: VerifiedLink[]; facts: VerifiedFact[] } {
+    return {
+      links: this.listLinks({ viewIds, includeStale }),
+      facts: this.records<VerifiedFact>('verified_facts')
+        .filter((fact) => fact.viewIds.every((id) => viewIds.includes(id)))
+        .filter((fact) => this.visible('verified_facts', fact, includeStale))
+    };
+  }
+  private restoreImportedIdentity(
+    table: 'verified_links' | 'verified_facts',
+    imported: VerifiedLink | VerifiedFact,
+    saved: VerifiedLink | VerifiedFact
+  ): void {
+    if (
+      typeof imported.id !== 'string' ||
+      !imported.id ||
+      !Number.isSafeInteger(imported.createdAt) ||
+      !Number.isSafeInteger(imported.updatedAt)
+    )
+      throw new Error('Invalid imported knowledge identity or timestamps.');
+    const record = {
+      ...saved,
+      id: imported.id,
+      createdAt: imported.createdAt,
+      updatedAt: imported.updatedAt
+    };
+    // Historical archives may omit namespace metadata while retaining the same ID.
+    // Reconcile only the exact same claim, after normal import validation, in the
+    // caller's transaction; never let an ID overwrite a different claim.
+    if (imported.id !== saved.id) {
+      const existingRow = this.db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(imported.id) as
+        StoredRow | undefined;
+      if (existingRow) {
+        const existing = this.decode<VerifiedLink | VerifiedFact>(existingRow);
+        const same =
+          'source' in existing && 'source' in saved
+            ? existing.source === saved.source &&
+              existing.target === saved.target &&
+              existing.type === saved.type
+            : 'content' in existing &&
+              'content' in saved &&
+              existing.content.trim().toLocaleLowerCase() ===
+                saved.content.trim().toLocaleLowerCase() &&
+              existing.scope === saved.scope &&
+              existing.scopeId === saved.scopeId;
+        if (
+          !same ||
+          existing.evidence.some((e) => !saved.evidence.some((s) => s.viewId === e.viewId))
+        )
+          throw new Error('Imported knowledge ID conflicts with an existing claim.');
+        this.db.prepare(`DELETE FROM ${table} WHERE id=?`).run(imported.id);
+      }
+    }
+    this.db
+      .prepare(`UPDATE ${table} SET id=?, payload=? WHERE id=?`)
+      .run(record.id, JSON.stringify(record), saved.id);
+  }
+  /** Import through normal scope/freshness validation; never trust archived evidence blindly. */
+  importKnowledge(
+    data: { links?: VerifiedLink[]; facts?: VerifiedFact[] },
+    viewIds: string[],
+    access: FactAccess & { groupIds?: string[] } = {}
+  ): void {
+    this.db.transaction(() => {
+      const validate = (record: VerifiedLink | VerifiedFact) => {
+        const expected: Record<string, number> = {};
+        for (const evidence of record.evidence) {
+          this.assertScope(evidence.ref, viewIds);
+          const current = this.captureEvidence(evidence.ref);
+          if (
+            current.fileHash !== evidence.fileHash ||
+            current.chunkHash !== evidence.chunkHash ||
+            current.file !== evidence.file
+          )
+            throw new Error('Imported evidence changed; inspect it before saving knowledge.');
+          expected[current.viewId] = current.generation;
+        }
+        return expected;
+      };
+      for (const link of data.links ?? []) {
+        const expectedGenerations = validate(link);
+        // Keep deterministic provenance only for the exact supported resolver.
+        const provenance =
+          link.provenance?.kind === 'deterministic' &&
+          link.provenance.resolver === 'literal-local-import-v1' &&
+          link.type === 'imports'
+            ? link.provenance
+            : link.provenance?.kind === 'code'
+              ? { kind: 'code' as const }
+              : { kind: 'agent' as const };
+        const saved = this.saveLink(
+          { ...link, evidenceRefs: link.evidence.map((e) => e.ref), expectedGenerations },
+          viewIds,
+          provenance
+        ).link;
+        this.restoreImportedIdentity('verified_links', link, saved);
+      }
+      for (const fact of data.facts ?? []) {
+        const saved = this.remember(
+          {
+            ...fact,
+            evidenceRefs: fact.evidence.map((e) => e.ref),
+            expectedGenerations: validate(fact)
+          },
+          viewIds,
+          {
+            ...access,
+            groupId:
+              fact.scope === 'group' && access.groupIds?.includes(fact.scopeId)
+                ? fact.scopeId
+                : access.groupId
+          }
+        );
+        this.restoreImportedIdentity('verified_facts', fact, saved);
+      }
+    })();
   }
   invalidateView(viewId: string): number {
     return this.invalidate(
@@ -611,15 +954,22 @@ export class GraphStore {
     );
   }
   invalidateFile(viewId: string, file: string): number {
-    return this.invalidate((item) =>
-      item.evidence.some((e) => e.viewId === viewId && path.resolve(e.file) === path.resolve(file))
+    return this.invalidate(
+      (item) =>
+        item.evidence.some(
+          (e) => e.viewId === viewId && path.resolve(e.file) === path.resolve(file)
+        ),
+      fs.existsSync(file) ? 'content changed' : 'file deleted'
     );
   }
-  private invalidate(matches: (item: VerifiedLink | VerifiedFact) => boolean): number {
+  private invalidate(
+    matches: (item: VerifiedLink | VerifiedFact) => boolean,
+    reason = 'view missing'
+  ): number {
     let count = 0;
     for (const table of ['verified_links', 'verified_facts'] as const)
       for (const item of this.records<VerifiedLink | VerifiedFact>(table))
-        if (matches(item) && this.remove(table, item.id)) count++;
+        if (matches(item) && this.markStale(table, item, reason)) count++;
     return count;
   }
 }
