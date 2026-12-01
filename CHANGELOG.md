@@ -12,6 +12,27 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 - Stop running the packed-install smoke test on Windows in CI and the release workflow to save Actions minutes; Linux and macOS remain covered.
 
+## [1.3.0] - 2026-12-01
+
+### Added
+
+- Add knowledge review and task attribution: `ctx_review`, `contextos review`, `contextos task`, optional `task_id`/`author`/`model`, review mode and task-private knowledge with expiry.
+- Add `contextos verify` for source-evidence checks and `contextos backup` for online SQLite backups, checksum/integrity verification and recovery. Schema 7 upgrades automatically to 8 with pre-migration backups.
+- Index sanitized Compose, Dockerfile, Kubernetes, Helm, Terraform, shell and `.env.example` structures; add deterministic `contextos infra import|list` and configurable `indexing.infra`.
+- Add `ctx_impact` and `contextos impact` for recorded consumers, contract changes and deployment associations, with explicit partial-coverage warnings.
+
+### Changed
+
+- Hide stale knowledge by default and exclude proposals unless `include_proposed` is requested; keep session notes private. `include_stale` permits diagnostic reads without accepting proposals.
+- Rank relevant verified knowledge ahead of supporting chunks, boost its current evidence, and demote raw config unless the query asks for it.
+- Preserve user decisions during task rollback unless `--include-user` is explicit. Forward client task/author/model/review context through the stdio proxy while keeping agent review authorization daemon-side.
+- Reuse unchanged repository indexes when a daemon client connects, rather than scheduling a fresh scan.
+- Refresh managed agent instructions for the new tools, visibility controls and maintenance commands.
+
+### Roadmap
+
+- First-class infrastructure entity types (D3) are not shipped; infrastructure currently uses indexed config chunks and evidence-backed facts/links.
+
 ## [1.2.5] - 2026-11-28
 
 ### Fixed

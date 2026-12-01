@@ -139,7 +139,7 @@ it('registers selectors and a concise preventive instruction without changing th
   const tool = (await client.listTools()).tools.find((t) => t.name === 'ctx_impact')!;
   expect(tool.description).toContain('before changing exported symbols');
   expect(tool.inputSchema.properties).toHaveProperty('include_stale');
-  expect(agentInstructionsBlock()).toContain('managed instructions v1.2.5');
+  expect(agentInstructionsBlock()).toContain('managed instructions v1.3.0');
   expect(agentInstructionsBlock()).toContain('call ctx_impact');
 });
 it('returns compact transport results with coverage, caveat, deployment facts and links', async () => {

@@ -54,7 +54,7 @@ This setting only affects the install-time CUDA provider download; it does not
 download or disable the local embedding model. Omit it when CUDA execution is
 required.
 
-> **Note:** You do **not** need to run `contextos serve` manually. 
+> **Note:** You do **not** need to run `contextos serve` manually.
 > The `serve` command is designed to be called by MCP clients (like any AI Agent) in the background over `stdio`. If you run it manually in your terminal, it will appear to hang as it waits for JSON-RPC messages.
 
 Open your preferred AI Agent and start asking questions! That's it.
@@ -97,6 +97,41 @@ the new package is in use.
 Reconnect or restart the coding agent to refresh its loaded tools. A custom MCP
 entry pinned to an older executable or package version needs updating separately;
 ContextOS preserves explicit client settings.
+
+## Knowledge review, infrastructure and impact (1.3.0)
+
+```bash
+contextos verify --dry-run --json
+contextos verify --fix
+contextos backup --out /path/to/new-backup
+contextos backup verify /path/to/new-backup
+contextos review list --status proposed
+contextos review accept <knowledge-id>
+contextos task list
+contextos task rollback <task-id> --dry-run
+contextos infra import --dry-run
+contextos infra import
+contextos infra list
+contextos impact --base main --json
+```
+
+`backup` also supports `list`, `restore` (preview with `--dry-run`) and `prune --keep <N>`. `review` supports `show`, `reject` and `promote --to project|group`. Confirm task rollback with `--yes`; it preserves user decisions unless `--include-user` is supplied.
+
+MCP agents use `ctx_review` to list/show or accept/reject/promote saved knowledge, and `ctx_impact` before changing exported symbols, API contracts or queue names. Impact reports cover recorded evidence and include partial-coverage caveats; an empty report cannot establish that a change is safe. Retrieval, link listing and tracing hide stale knowledge by default; use `include_stale` for diagnostics and `include_proposed` to include proposals. These options retain task and expiry isolation. Session notes are private temporary context.
+
+In your ContextOS YAML config:
+
+```yaml
+knowledge:
+  review: false # true: agent writes default to proposed pending review
+  sessionTtlHours: 24
+indexing:
+  infra: true # sanitized infrastructure chunks; reindex after changing
+```
+
+Write parameters `task_id`, `author` and `model` override `CONTEXTOS_TASK_ID`, `CONTEXTOS_AUTHOR` and `CONTEXTOS_MODEL` on the MCP client. `CONTEXTOS_REVIEW_MODE=1` enables client review mode. The proxy forwards that context per session. Mutating `ctx_review` actions require `CONTEXTOS_ALLOW_AGENT_REVIEW=1` in the shared daemon environment; a client cannot grant that authority. Explicit user decisions stay verified in review mode.
+
+Infra indexing covers Compose, Dockerfile, Kubernetes, Helm, Terraform, shell and `.env.example` structures with secret values redacted or omitted. `infra import` saves only deterministic facts and explicit resource references. First-class infrastructure entity types (D3) remain roadmap work. Verified knowledge now ranks ahead of supporting evidence; raw config is demoted unless requested. See [1.3.0 upgrade notes](UPGRADING.md#130) for schema 7→8 backups and visibility changes.
 
 ## Groups, projects, and worktrees (1.1.1)
 
@@ -143,15 +178,41 @@ Import inspection currently supports relative JS/TS imports, explicit `file:`/`l
 Example MCP calls, after obtaining qualified chunk references from `get_context` or `ctx_symbol`:
 
 ```json
-{"name":"ctx_trace","arguments":{"group":"payments","start":"<frontend chunk ref>","target":"<worker chunk ref>","direction":"both","max_depth":6}}
+{
+  "name": "ctx_trace",
+  "arguments": {
+    "group": "payments",
+    "start": "<frontend chunk ref>",
+    "target": "<worker chunk ref>",
+    "direction": "both",
+    "max_depth": 6
+  }
+}
 ```
 
 ```json
-{"name":"ctx_resolve_import","arguments":{"group":"payments","source":"<importing chunk ref>","specifier":"@payments/shared-types","symbol":"PaymentStatus","mode":"types"}}
+{
+  "name": "ctx_resolve_import",
+  "arguments": {
+    "group": "payments",
+    "source": "<importing chunk ref>",
+    "specifier": "@payments/shared-types",
+    "symbol": "PaymentStatus",
+    "mode": "types"
+  }
+}
 ```
 
 ```json
-{"name":"ctx_contract","arguments":{"group":"payments","ref":"<contract chunk ref>","operation":"POST /checkout","include_schemas":true}}
+{
+  "name": "ctx_contract",
+  "arguments": {
+    "group": "payments",
+    "ref": "<contract chunk ref>",
+    "operation": "POST /checkout",
+    "include_schemas": true
+  }
+}
 ```
 
 ### Global storage
@@ -179,30 +240,30 @@ See [the testing guide](MULTI_REPOSITORY_TESTING.md) for group, worktree, knowle
 
 ### ⚡️ The ContextOS Difference
 
-| Without ContextOS (42K+ Tokens) | With ContextOS (293 Tokens) |
-|:---:|:---:|
-| <img src="./docs/public/without-contextos.gif" width="100%"> | <img src="./docs/public/query-where.gif" width="100%"> |
-| *Spawns expensive Explore subagents, blindly greps files, massive context bloat.* | *Instant semantic retrieval, pinpoint accuracy, minimal context usage.* |
+|                          Without ContextOS (42K+ Tokens)                          |                       With ContextOS (293 Tokens)                       |
+| :-------------------------------------------------------------------------------: | :---------------------------------------------------------------------: |
+|           <img src="./docs/public/without-contextos.gif" width="100%">            |         <img src="./docs/public/query-where.gif" width="100%">          |
+| _Spawns expensive Explore subagents, blindly greps files, massive context bloat._ | _Instant semantic retrieval, pinpoint accuracy, minimal context usage._ |
 
-| Traditional (Grep + Read) | ContextOS |
-|---|---|
-| Line hits, then whole-file Reads | Semantic symbols in one call |
-| ripgrep | FTS5 + RRF + graph + filename/symbol boosts |
-| Stateless | Learns over time |
-| Manual context | Automatic retrieval |
-| Often 2+ tool calls | Typically one `get_context` call |
+| Traditional (Grep + Read)        | ContextOS                                   |
+| -------------------------------- | ------------------------------------------- |
+| Line hits, then whole-file Reads | Semantic symbols in one call                |
+| ripgrep                          | FTS5 + RRF + graph + filename/symbol boosts |
+| Stateless                        | Learns over time                            |
+| Manual context                   | Automatic retrieval                         |
+| Often 2+ tool calls              | Typically one `get_context` call            |
 
 ### 100-Query Retrieval Benchmark (Redis 7.x Codebase)
 
 A 100-query benchmark (50 targeted function queries, 50 broad conceptual queries) on a Redis 7.x C checkout. "Accuracy" here is file-level recall among retrieved candidates. The figures below are a recorded run, not a release guarantee; reproduce it with the benchmark instructions in [`scripts/bench/`](scripts/bench/) and record the checkout and commit used.
 
-| Metric | ContextOS |
-|--------|-----------|
-| **Targeted file recall** (exact-function queries) | **98%** (49/50) |
-| **Conceptual file recall** (broad queries) | **96%** (48/50) |
-| **Overall file recall** | **97%** (97/100) |
-| **Avg tokens / query** | **589** |
-| **Total tokens** (100 queries) | **58,880** |
+| Metric                                            | ContextOS        |
+| ------------------------------------------------- | ---------------- |
+| **Targeted file recall** (exact-function queries) | **98%** (49/50)  |
+| **Conceptual file recall** (broad queries)        | **96%** (48/50)  |
+| **Overall file recall**                           | **97%** (97/100) |
+| **Avg tokens / query**                            | **589**          |
+| **Total tokens** (100 queries)                    | **58,880**       |
 
 This is a recorded Redis checkout run. Reproduce the 100-query harness after
 building the CLI by supplying your own checkout; the harness keeps its SQLite
@@ -220,8 +281,8 @@ files), `anyHitRatePercent` (queries with at least one expected file), and
 targeted/generic token averages. These are file-level retrieval metrics for the
 specified checkout and query corpus, not model quality guarantees.
 
-
 **Key Takeaways:**
+
 - **Surgical Precision:** ContextOS achieves 97% file-level accuracy while using **up to 99% fewer tokens** than traditional multi-file keyword chunking.
 - **Near-Flawless Targeted Retrieval:** ContextOS's AST-aware matcher reliably zeroes in on exact function implementations (98% hit rate).
 - **Strong Conceptual Retrieval:** ContextOS successfully resolves broad queries (e.g. "How does Redis start up?") to core implementation files 96% of the time, avoiding noise from dependencies or test scripts.
@@ -230,16 +291,17 @@ specified checkout and query corpus, not model quality guarantees.
 
 A 25-query end-to-end benchmark measuring an agent's retrieval workflow across five open-source repositories (five queries each). The result is corpus-, prompt-, and model-specific; it is included as a reproducible reference rather than a promise of perfect accuracy.
 
-| Repository | Agent Resolution Accuracy | Avg Tokens / Query |
-|------------|---------------------------|--------------------|
-| **Next.js** | 100% (5/5) | ~132 |
-| **React** | 100% (5/5) | ~470 |
-| **Langchain**| 100% (5/5) | ~194 |
-| **FastAPI** | 100% (5/5) | ~262 |
-| **Supabase** | 100% (5/5) | ~333 |
-| **Overall** | 100% (25/25) | **~278** |
+| Repository    | Agent Resolution Accuracy | Avg Tokens / Query |
+| ------------- | ------------------------- | ------------------ |
+| **Next.js**   | 100% (5/5)                | ~132               |
+| **React**     | 100% (5/5)                | ~470               |
+| **Langchain** | 100% (5/5)                | ~194               |
+| **FastAPI**   | 100% (5/5)                | ~262               |
+| **Supabase**  | 100% (5/5)                | ~333               |
+| **Overall**   | 100% (25/25)              | **~278**           |
 
 **Key Takeaways:**
+
 - The recorded run resolved the listed queries with the corpus and evaluation procedure used at that time.
 - Results will vary with repository revisions, query sets, model behavior, and configuration; use the scripts and checked-in fixtures to compare runs.
 
@@ -252,14 +314,16 @@ temporary copies of `retrieval-examples/` and emits JSON with
 ## Real Retrieval Example
 
 **User asks:**
+
 > "How does authentication work?"
 
 **Retrieved Context:**
+
 - ✓ `login()` function (from `src/auth.ts`) — full body
 - ✓ Related symbols as one-line stubs (path + signature) when budget is tight
 - ✓ Graph-linked helpers / types when relevant
 
-**Total tokens:** typically under the default **1,200** budget *(instead of multi-file Reads totaling thousands)*
+**Total tokens:** typically under the default **1,200** budget _(instead of multi-file Reads totaling thousands)_
 
 The MCP `get_context` tool defaults to `tier: "stub"`, which returns compact
 signatures and locations. Use `tier: "full"` when you need implementation
@@ -325,7 +389,8 @@ If both a class outline and its methods survive ranking, oversized class bodies 
 
 ### Context assembly (compile)
 
-**Tiered, precision-first output**  
+**Tiered, precision-first output**
+
 - Top-K chunks (adaptive, usually up to 3) render as **full bodies**
 - Remaining hits become **stubs with path + line ranges** (`symbol — path/file.ts:12-84`) so agents can `ctx_read_file` or `ctx_symbol` instead of whole-file Reads
 - Query-aware truncation preserves high-signal lines, comments/JSDoc, and branch headers
@@ -350,7 +415,7 @@ Source-derived indexes can be rebuilt, but `~/.contextos/` also holds memories, 
 
 **CLI**  
 `init`, `setup`, `enable`, `reindex`, `serve`, `query`, `status`, `doctor`, `watch`, `visualize`, and more.
-*Commands support graceful cancellation (Ctrl+C / SIGINT) to safely abort long-running indexing operations and rollback in-flight database transactions without causing lock-ups.*
+_Commands support graceful cancellation (Ctrl+C / SIGINT) to safely abort long-running indexing operations and rollback in-flight database transactions without causing lock-ups._
 
 **Diagnostics**
 
@@ -429,45 +494,45 @@ Defaults live in `src/config/defaults.ts` and can be overridden via:
 
 Array keys in config use a `!` **suffix** to override (replace rather than merge) where documented — e.g. `"ignorePatterns!": ["only/**"]`.
 
-| Key | Default | Notes |
-|-----|---------|--------|
-| `maxTokenBudget` | `1200` | Default compile budget; `get_context` `max_tokens` still accepts up to `8000` |
-| `maxRetrievalResults` | `25` | Cap on scored chunks before compile |
-| `ftsLimit` | `15` | Per-query FTS hit limit |
-| `maxChunkTokens` | `1500` | Soft cap when creating chunks |
-| `maxSymbolChunkTokens` | `900` | Function/method bodies above this also emit additive segment chunks |
-| `layerBoosts` | session 1.5 / repo 1.3 / workspace 1.1 / global 1.0 | Multiplicative score boosts |
-| `graphExpansionDepth` | `2` | Relationship walk depth |
-| `graphExpansionMaxNodes` | `20` | Cap on expanded entities |
-| `diversityDecay` | `0.7` | Penalty for many chunks from one file |
-| `diversityPenaltyStart` | `3` | Start applying diversity decay after N chunks/file |
-| `embeddingsEnabled` | `true` | Index-time local embeddings (`CONTEXTOS_EMBEDDINGS=0` to disable) |
-| `execAllowRepoScripts` | `false` | Permit `ctx_execute` to run repository scripts; enable only for trusted repositories |
+| Key                      | Default                                             | Notes                                                                                |
+| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `maxTokenBudget`         | `1200`                                              | Default compile budget; `get_context` `max_tokens` still accepts up to `8000`        |
+| `maxRetrievalResults`    | `25`                                                | Cap on scored chunks before compile                                                  |
+| `ftsLimit`               | `15`                                                | Per-query FTS hit limit                                                              |
+| `maxChunkTokens`         | `1500`                                              | Soft cap when creating chunks                                                        |
+| `maxSymbolChunkTokens`   | `900`                                               | Function/method bodies above this also emit additive segment chunks                  |
+| `layerBoosts`            | session 1.5 / repo 1.3 / workspace 1.1 / global 1.0 | Multiplicative score boosts                                                          |
+| `graphExpansionDepth`    | `2`                                                 | Relationship walk depth                                                              |
+| `graphExpansionMaxNodes` | `20`                                                | Cap on expanded entities                                                             |
+| `diversityDecay`         | `0.7`                                               | Penalty for many chunks from one file                                                |
+| `diversityPenaltyStart`  | `3`                                                 | Start applying diversity decay after N chunks/file                                   |
+| `embeddingsEnabled`      | `true`                                              | Index-time local embeddings (`CONTEXTOS_EMBEDDINGS=0` to disable)                    |
+| `execAllowRepoScripts`   | `false`                                             | Permit `ctx_execute` to run repository scripts; enable only for trusted repositories |
 
 ### Pipeline Configurations
 
 The optional `pipeline` object in config enables toggling specific query-time pipelines on or off:
 
-| Key | Default | Notes |
-|-----|---------|--------|
-| `pipeline.graphExpansion` | `true` | Enable/disable relationship walking. |
-| `pipeline.embeddingFusion` | *(unset)* | Fuse embedding kNN into retrieval. When unset it follows `embeddingsRetrieval` (off by default; confidence-gated fallback). Set `true`/`false` to force. |
-| `pipeline.containmentDedup` | `true` | Enable/disable deduplication between classes and their member methods. |
-| `pipeline.diversityFilter` | `true` | Enable/disable score decay for many chunks originating from the same file. |
+| Key                         | Default   | Notes                                                                                                                                                    |
+| --------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pipeline.graphExpansion`   | `true`    | Enable/disable relationship walking.                                                                                                                     |
+| `pipeline.embeddingFusion`  | _(unset)_ | Fuse embedding kNN into retrieval. When unset it follows `embeddingsRetrieval` (off by default; confidence-gated fallback). Set `true`/`false` to force. |
+| `pipeline.containmentDedup` | `true`    | Enable/disable deduplication between classes and their member methods.                                                                                   |
+| `pipeline.diversityFilter`  | `true`    | Enable/disable score decay for many chunks originating from the same file.                                                                               |
 
 ### `get_context` parameters
 
-| Param | Default | Description |
-|-------|---------|-------------|
-| `prompt` | required | Task or question |
-| `max_tokens` | `maxTokenBudget` (1200) | Compile budget; max 8000 |
-| `layers` | `session`, `workspace`, `repo` | Add `global` only when you need shared/third-party context |
-| `tier` | `stub` | Use `full` when implementation bodies are required |
-| `output_format` | `markdown` | Or `xml` |
-| `group` / `project` | active group / active project | Select a group or one or more projects |
-| `worktree` / `branch` | active view | Select a checkout or checked-out branch |
-| `all_worktrees` | `false` | Include every available worktree in scope |
-| `workspace` / `repo` / `all_repos` | compatibility aliases | Existing clients may continue using these selectors |
+| Param                              | Default                        | Description                                                |
+| ---------------------------------- | ------------------------------ | ---------------------------------------------------------- |
+| `prompt`                           | required                       | Task or question                                           |
+| `max_tokens`                       | `maxTokenBudget` (1200)        | Compile budget; max 8000                                   |
+| `layers`                           | `session`, `workspace`, `repo` | Add `global` only when you need shared/third-party context |
+| `tier`                             | `stub`                         | Use `full` when implementation bodies are required         |
+| `output_format`                    | `markdown`                     | Or `xml`                                                   |
+| `group` / `project`                | active group / active project  | Select a group or one or more projects                     |
+| `worktree` / `branch`              | active view                    | Select a checkout or checked-out branch                    |
+| `all_worktrees`                    | `false`                        | Include every available worktree in scope                  |
+| `workspace` / `repo` / `all_repos` | compatibility aliases          | Existing clients may continue using these selectors        |
 
 ## CLI cheatsheet
 
@@ -506,6 +571,7 @@ contextos watch                # Live re-index on file changes
 ## Supported Languages
 
 ContextOS leverages Tree-sitter for robust parsing. Supported out of the box:
+
 - ✓ TypeScript / JavaScript (incl. TSX/JSX)
 - ✓ Go
 - ✓ Python

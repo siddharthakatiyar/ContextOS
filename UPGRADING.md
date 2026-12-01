@@ -1,5 +1,17 @@
 # Upgrading ContextOS
 
+## 1.3.0
+
+Install the package and reconnect your coding agent. Existing schema 7 databases migrate automatically to schema 8; no manual SQL is needed. Before migration, ContextOS attempts an online SQLite backup in `pre-migration-backups/` beside each database, retaining the newest three per database. Backup failures warn and do not block migration; take an explicit `contextos backup --out <new-directory>` before an important upgrade. Use `contextos backup verify <directory>` and `contextos backup restore <directory> --dry-run` to inspect recovery. Stop the daemon before restoring.
+
+New configuration keys are `knowledge.review` (default `false`), `knowledge.sessionTtlHours` (default `24`) and `indexing.infra` (default `true`). Review mode makes agent writes proposed by default; explicit user decisions remain verified. Stale records are hidden by default, and proposals require `include_proposed: true`. Use `include_stale: true` for diagnostic reads. These flags do not bypass expiry or task isolation. Session notes remain private to their session; task namespaces are private to the matching task.
+
+Set `CONTEXTOS_TASK_ID`, `CONTEXTOS_AUTHOR` and `CONTEXTOS_MODEL` on the MCP client to attribute writes, or pass `task_id`, `author` and `model` explicitly to override those defaults. `CONTEXTOS_REVIEW_MODE=1` enables review mode for that client. The stdio proxy forwards these values per connection to the shared daemon. `CONTEXTOS_ALLOW_AGENT_REVIEW=1` must instead be set in the **daemon's environment** to permit `ctx_review` accept/reject/promote; setting it only on a client cannot grant review authority. Restart the daemon after changing that authorization. The CLI review commands remain available for human review.
+
+Relevant verified knowledge now reserves leading retrieval slots and boosts its evidence. Raw config is demoted unless explicitly requested. Infra files are now indexed as sanitized structural chunks; normal ignores and safety exclusions still apply. Set `indexing.infra: false` and reindex to remove those chunks. First-class infra entity types (D3) remain roadmap work.
+
+Use `contextos verify --dry-run` to inspect freshness, then `--fix` to persist checks. Use `contextos review list --status proposed`, `contextos task list`, `contextos infra import --dry-run` and `contextos impact --base <ref>` to inspect new capabilities. Task rollback skips user decisions unless `--include-user` is supplied; preview with `contextos task rollback <task-id> --dry-run` before confirming with `--yes`. Connecting a daemon client no longer reindexes unchanged repositories; changed sources and incompatible indexing formats still trigger necessary updates.
+
 ## 1.2.5 patch
 
 No action is required. MCP responses are now compact by default: `ctx_link`, `ctx_remember`, `ctx_unlink` and `ctx_forget` return a short result instead of echoing every view, `ctx_scope` and `ctx_links` return summaries (pass `verbose: true` for the full payload; `ctx_links` also takes `limit` and `offset`), and `get_context` honours `max_tokens` and includes fact text. `ctx_read_file`, `ctx_expand` and `ctx_execute` return their content, unreadable source files are reported as retryable indexing failures, and `contextos update --version <semver>` works with a space-separated version. `contextos init` with no path no longer registers a non-Git parent folder that contains registered projects; pass the folder path explicitly to do that.
