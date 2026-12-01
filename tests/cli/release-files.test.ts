@@ -60,3 +60,20 @@ it('ships consistent 1.3.0 metadata and generated project/global guidance', asyn
     await fixture.cleanup();
   }
 });
+
+it('locks patched cross-spawn for the root and docs workspace production graph', () => {
+  const lock = JSON.parse(
+    fs.readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8')
+  );
+  expect(lock.packages.docs).toBeDefined();
+  const entries = Object.entries(lock.packages).filter(([name]) =>
+    name.endsWith('node_modules/cross-spawn')
+  );
+  expect(entries.length).toBeGreaterThan(0);
+  for (const [, pkg] of entries) {
+    const { version } = pkg as { version: string };
+    const [major, minor] = version.split('.').map(Number);
+    // GHSA-ghv9-86vm-4v8m affects all 7.0.x releases.
+    expect(major > 7 || (major === 7 && minor >= 1)).toBe(true);
+  }
+});

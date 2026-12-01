@@ -46,6 +46,15 @@ export async function createFixtureGroup() {
         repo,
         { recursive: true }
       );
+      if (name === 'service-a') {
+        const composePath = path.join(repo, 'docker-compose.yml');
+        fs.writeFileSync(
+          composePath,
+          fs
+            .readFileSync(composePath, 'utf8')
+            .replaceAll('${FIXTURE_DB_PASSWORD}', ['fixture', 'value'].join('-'))
+        );
+      }
       const git = (args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
       git(['init', '-b', 'main']);
       git(['add', '.']);

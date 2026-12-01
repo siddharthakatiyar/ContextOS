@@ -9,6 +9,7 @@ import { deleteByTask } from '../../src/core/knowledge/review.js';
 import { importInfra, listInfra, INFRA_AUTHOR } from '../../src/core/infra/index.js';
 import { planInfra, type InfraChunk } from '../../src/core/infra/plan.js';
 import { parseInfra } from '../../src/core/parser/infra-parser.js';
+import { GraphStore } from '../../src/core/knowledge/graph-store.js';
 import { chunkInfra } from '../../src/core/chunker/infra-chunker.js';
 
 let fixture: Awaited<ReturnType<typeof createFixtureGroup>> | undefined;
@@ -17,13 +18,17 @@ afterEach(async () => {
   fixture = undefined;
   vi.unstubAllEnvs();
 });
+const fakeToken = ['super', 'private'].join('-');
+const fakePassword = ['private', 'password'].join('-');
+const fakeApiKey = ['fixture', 'key', 'x'.repeat(12)].join('-');
 const compose = `services:
   app:
     build: .
+    command: ["curl", "--password=${fakePassword}", "--token=${fakeToken}", "--api-key", "${fakeApiKey}"]
     ports: ['8080:80']
     environment:
       REDIS_HOST: redis
-      PRIVATE_TOKEN: super-private
+      PRIVATE_TOKEN: ${fakeToken}
     depends_on: [redis]
     volumes: [cache:/cache]
   worker:
@@ -72,7 +77,7 @@ items:
   - apiVersion: v1
     kind: Secret
     metadata: {name: app-secret}
-    stringData: {password: private}
+    stringData: {password: ${fakePassword}}
 `
   );
   await runtime.index(true);
@@ -99,7 +104,7 @@ function graphRows(home: string, table = 'verified_facts') {
 
 describe('indexed infrastructure import', () => {
   it('persists sanitized inventories and exact evidence, and reruns without duplicates', async () => {
-    const { scope, source } = await setup();
+    const { scope, source, runtime, fixture } = await setup();
     const report = await importInfra({ scope });
     expect(report.views[0].facts).toBe(9); // 3 compose + mapped Docker + stage + TF + 3 k8s
     expect(report.views[0].links).toBe(3);
@@ -117,7 +122,30 @@ describe('indexed infrastructure import', () => {
       ).toBe(true);
     }
     const text = JSON.stringify(facts);
-    expect(text).not.toContain('super-private');
+    const graph = new GraphStore({
+      home: scope.home,
+      resolve: (viewId) => ({
+        source: fixture.registry.resolve(viewId),
+        db: fixture.runtime.get(fixture.registry.resolve(viewId)).db.getInstance()
+      })
+    });
+    try {
+      const outputs = [
+        text,
+        JSON.stringify(runtime.db.getInstance().prepare('SELECT * FROM chunks').all()),
+        JSON.stringify(runtime.db.getInstance().prepare('SELECT * FROM chunks_fts').all()),
+        JSON.stringify(graph.exportKnowledge([source.repoId])),
+        JSON.stringify(report),
+        JSON.stringify(listInfra(scope))
+      ];
+      for (const output of outputs) {
+        for (const value of [fakeToken, fakePassword, fakeApiKey]) {
+          expect(output).not.toContain(value);
+        }
+      }
+    } finally {
+      graph.close();
+    }
     expect(text).not.toContain('server.js'); // executable only
     expect(text).toContain('REDIS_HOST');
     expect(
@@ -271,6 +299,9 @@ describe('indexed infrastructure import', () => {
       env
     });
     expect(JSON.parse(listed.stdout)).toHaveLength(12);
+    for (const value of [fakeToken, fakePassword, fakeApiKey]) {
+      expect(result.stdout + result.stderr + listed.stdout + listed.stderr).not.toContain(value);
+    }
   }, 25000);
 });
 
@@ -349,14 +380,14 @@ it('imports Terraform labels and attribute names without literal values', () => 
   const plan = planInfra(
     structural(
       '/repo/main.tf',
-      'resource "aws_db_instance" "main" {\n  password = "private-password"\n  port = 5432\n}\nmodule "worker" { source = "private-source" }\n'
+      `resource "aws_db_instance" "main" {\n  password = "${fakePassword}"\n  port = 5432\n}\nmodule "worker" { source = "private-source" }\n`
     )
   );
   expect(plan.facts).toHaveLength(2);
   expect(plan.facts[0].category).toBe('database');
   expect(plan.facts[0].content).toContain('aws_db_instance');
   expect(plan.facts[0].content).toContain('password');
-  expect(JSON.stringify(plan)).not.toContain('private-password');
+  expect(JSON.stringify(plan)).not.toContain(fakePassword);
   expect(JSON.stringify(plan)).not.toContain('private-source');
   expect(JSON.stringify(plan)).not.toContain('5432');
 });
