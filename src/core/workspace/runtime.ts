@@ -146,6 +146,7 @@ export class RepositoryRuntime {
   private pending = new Set<Promise<unknown>>();
   private closing = false;
   private scan?: Promise<void>;
+  private watchJob?: Promise<void>;
   private acquisition?: Promise<Owner>;
   private leaseFile: string;
   private fingerprint: string;
@@ -490,8 +491,19 @@ export class RepositoryRuntime {
     return this.scan;
   }
   async watch(): Promise<void> {
+    if (this.closing) throw new Error('Repository runtime is closing');
+    if (this.watchJob) return this.watchJob;
+    this.watchJob = this.watchNow();
+    try {
+      await this.watchJob;
+    } finally {
+      this.watchJob = undefined;
+    }
+  }
+  private async watchNow(): Promise<void> {
     if (this.watcher) return;
     const owner = await this.acquire();
+    this.assertCurrent();
     if (owner.token !== this.owner?.token) {
       await this.remote(owner, { action: 'watch' });
       return;
@@ -522,6 +534,7 @@ export class RepositoryRuntime {
         ).map((row) => [row.path, row.hash])
       );
       const files = await discoverRepoFiles(this.source.rootPath, this.config);
+      this.assertCurrent();
       changed = files.length !== saved.size;
       for (const file of files) {
         if (changed) break;
@@ -563,6 +576,9 @@ export class RepositoryRuntime {
     this.closing = true;
     try {
       await this.acquisition?.catch(() => {});
+      // Startup inventory is asynchronous even when no full scan is needed.
+      // Drain it before closing the watcher and the database it reconciles.
+      await this.watchJob?.catch(() => {});
       await this.watcher?.close().catch(() => {});
       await this.scan?.catch(() => {});
       await this.watcher?.waitForIdle?.().catch(() => {});
