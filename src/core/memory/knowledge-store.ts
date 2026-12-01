@@ -20,6 +20,17 @@ export interface KnowledgeFact extends KnowledgeColumns {
   access_count: number;
 }
 
+// Historical rows may omit category or retain NULLs from partial metadata upgrades.
+// Normalize on read so every retrieval/formatting path sees the same defaults.
+function normalizeFact(fact: KnowledgeFact): KnowledgeFact {
+  return {
+    ...fact,
+    category: fact.category ?? 'general',
+    status: fact.status ?? 'verified',
+    namespace: fact.namespace ?? 'project'
+  };
+}
+
 const DECAY_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 export class KnowledgeStore {
@@ -54,7 +65,9 @@ export class KnowledgeStore {
       // Check if a similar fact exists (simple duplicate check for now, can be improved with embeddings)
       const existing = this.db
         .getInstance()
-        .prepare('SELECT id, fact FROM knowledge_facts WHERE fact = ? AND namespace = ?')
+        .prepare(
+          "SELECT id, fact FROM knowledge_facts WHERE fact = ? AND COALESCE(namespace, 'project') = ?"
+        )
         .get(fact, metadata.namespace) as { id: string; fact: string } | undefined;
 
       if (existing) {
@@ -134,13 +147,13 @@ export class KnowledgeStore {
       SELECT k.*, f.rank
       FROM knowledge_facts_fts f
       JOIN knowledge_facts k ON f.rowid = k.rowid
-      WHERE knowledge_facts_fts MATCH ? AND (k.expires_at IS NULL OR k.expires_at > ?) AND (substr(k.namespace,1,5) != 'task:' OR k.namespace = ?)
-      ORDER BY CASE k.status WHEN 'verified' THEN 0 WHEN 'proposed' THEN 1 ELSE 2 END, f.rank ASC, k.confidence DESC, k.updated_at DESC
+      WHERE knowledge_facts_fts MATCH ? AND (k.expires_at IS NULL OR k.expires_at > ?) AND (substr(COALESCE(k.namespace, 'project'),1,5) != 'task:' OR k.namespace = ?)
+      ORDER BY CASE COALESCE(k.status, 'verified') WHEN 'verified' THEN 0 WHEN 'proposed' THEN 1 ELSE 2 END, f.rank ASC, k.confidence DESC, k.updated_at DESC
       LIMIT ?
     `
       )
       .all(safeQuery, ...this.visibilityParams(), limit) as KnowledgeFact[];
-    const visibleFacts = facts;
+    const visibleFacts = facts.map(normalizeFact);
 
     if (visibleFacts.length > 0) {
       // Parameterized ID updates — no string interpolation (B3)
@@ -164,31 +177,33 @@ export class KnowledgeStore {
   public getRelevantFactsByCategory(category: string, limit: number = 5): KnowledgeFact[] {
     this.runPeriodicDecay();
 
-    return this.db
+    const facts = this.db
       .getInstance()
       .prepare(
         `
       SELECT * FROM knowledge_facts
-      WHERE category = ? AND confidence > 0.3 AND (expires_at IS NULL OR expires_at > ?) AND (substr(namespace,1,5) != 'task:' OR namespace = ?)
+      WHERE COALESCE(category, 'general') = ? AND confidence > 0.3 AND (expires_at IS NULL OR expires_at > ?) AND (substr(COALESCE(namespace, 'project'),1,5) != 'task:' OR namespace = ?)
       ORDER BY confidence DESC, updated_at DESC
       LIMIT ?
     `
       )
       .all(category, ...this.visibilityParams(), limit) as KnowledgeFact[];
+    return facts.map(normalizeFact);
   }
 
   public getAllFacts(limit: number = loadConfig().ftsLimit): KnowledgeFact[] {
-    return this.db
+    const facts = this.db
       .getInstance()
       .prepare(
         `
       SELECT * FROM knowledge_facts
-      WHERE (expires_at IS NULL OR expires_at > ?) AND (substr(namespace,1,5) != 'task:' OR namespace = ?)
+      WHERE (expires_at IS NULL OR expires_at > ?) AND (substr(COALESCE(namespace, 'project'),1,5) != 'task:' OR namespace = ?)
       ORDER BY confidence DESC
       LIMIT ?
     `
       )
       .all(...this.visibilityParams(), limit) as KnowledgeFact[];
+    return facts.map(normalizeFact);
   }
 
   /**

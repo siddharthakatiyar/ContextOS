@@ -250,6 +250,29 @@ describe('knowledge freshness surfacing', { timeout: 30_000 }, () => {
     );
   });
 
+  it('retrieves legacy NULL-category memories through MCP without reconnecting', async () => {
+    const db = f.runtime.get(f.sources[0]).db.getInstance();
+    const now = Date.now();
+    // 1.2.x allowed category to be omitted. Keep that exact persisted row shape.
+    db.prepare(
+      `INSERT INTO knowledge_facts (id,fact,confidence,created_at,updated_at,last_accessed,access_count)
+       VALUES ('legacy-null-category','LiveUpgradeMemorySurvives',1,?,?,?,1)`
+    ).run(now, now, now);
+    for (const prompt of ['unrelated wombat', 'LiveUpgradeMemorySurvives']) {
+      const reply = await call('get_context', { prompt, tier: 'full' });
+      expect(reply.structuredContent?.unavailableSources ?? []).toEqual([]);
+      if (prompt === 'LiveUpgradeMemorySurvives')
+        expect(reply.structuredContent?.chunks).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ text: '**[GENERAL]**: LiveUpgradeMemorySurvives' })
+          ])
+        );
+    }
+    expect(
+      db.prepare("SELECT category FROM knowledge_facts WHERE id='legacy-null-category'").get()
+    ).toEqual({ category: null });
+  });
+
   it('surfaces stale links last as trace diagnostics without establishing confirmed paths', async () => {
     const source = f.sources[0];
     const other = f.runtime
@@ -321,16 +344,32 @@ describe('knowledge freshness surfacing', { timeout: 30_000 }, () => {
     remember('Client freshness evidence', 'stale');
     await verifyKnowledge({ scope: scope() });
     const bin = path.resolve('dist/bin/contextos.js');
+    // Resolve the checkout explicitly; the host's global CLI may be another release.
+    fs.writeFileSync(
+      path.join(f.sources[0].rootPath, '.mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          contextos: {
+            command: process.execPath,
+            args: [bin, 'serve'],
+            env: { CONTEXTOS_REPO_ROOT: f.sources[0].rootPath }
+          }
+        }
+      })
+    );
     const cli = (...args: string[]) =>
       execFileSync(process.execPath, [bin, ...args], {
         cwd: f.sources[0].rootPath,
-        env: { ...process.env, HOME: f.home },
+        env: { ...process.env, HOME: f.home, CONTEXTOS_SKIP_SETUP: '1' },
         encoding: 'utf8'
       });
     expect(JSON.parse(cli('status', '--json'))).toMatchObject({
       knowledgeFreshness: { lastSweepAt: expect.any(Number) }
     });
     const doctor = JSON.parse(cli('doctor', '--json', '--noninteractive'));
+    expect(
+      doctor.checks.find((c: { id: string }) => c.id === 'mcp-version:.mcp.json')
+    ).toMatchObject({ status: 'pass', details: { scriptPath: bin } });
     expect(doctor.checks.find((c: { id: string }) => c.id === 'knowledge-freshness')).toMatchObject(
       { details: { lastSweepAt: expect.any(Number) } }
     );
