@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { openGraphDatabase } from '../knowledge/graph-database.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Evidence, VerifiedFact } from '../knowledge/graph-store.js';
@@ -44,7 +44,7 @@ export function deploymentImpact(home: string, options: ImpactOptions, result: I
   }
   const file = path.join(home, 'graph.db');
   if (fs.existsSync(file)) {
-    const db = new Database(file, { readonly: true, fileMustExist: true });
+    const db = openGraphDatabase(file, true);
     try {
       const rows = db
         .prepare('SELECT payload,status,expires_at FROM verified_facts ORDER BY id')
