@@ -120,7 +120,7 @@ After `contextos init`, agents use the `ctx_maintain` MCP tool for routine maint
 | `export_knowledge`       | write       | Export saved knowledge under the state directory’s `exports/`.             |
 | `update_check`           | read        | Report the installed version and update command.                           |
 
-Write actions require no token. For destructive actions, review the dry run, then repeat the same call with the returned `confirmToken` in `confirm_token`. Tokens expire after 10 minutes, work once on the same daemon, and bind the action, arguments, scope and affected record IDs. If those IDs change, review the fresh preview before confirming again.
+Write actions require no token. For destructive actions, review the dry run, then repeat the same call with the returned `confirmToken` in `confirm_token`. Keep the arguments, scope and verbosity the same. Tokens expire after 10 minutes and work once on the same daemon. Changes to the affected record IDs return a fresh preview, as do changes to the evidence verification plan. Review the new preview before confirming again.
 
 Set `maintenance.allowAgentMutations: false` in ContextOS config or `CONTEXTOS_MAINTENANCE_READONLY=1` in the daemon environment for read-only maintenance. Executed writes and destructive actions are audited with the resolved author, task and model when available.
 

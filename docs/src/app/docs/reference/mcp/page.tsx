@@ -85,8 +85,8 @@ export default function McpToolsDocs() {
       </ol>
       <p>
         A token can be used once within 10 minutes on the daemon that issued it. If the affected
-        record IDs change, the tool refuses execution and returns a fresh preview. Task rollback
-        reports skipped user decisions.
+        record IDs or the evidence verification plan change, the tool refuses execution and returns
+        a fresh preview. Task rollback reports skipped user decisions.
       </p>
       <p>
         Write actions require no token. Write and destructive executions are audited with the

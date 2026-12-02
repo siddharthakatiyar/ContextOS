@@ -62,12 +62,15 @@ it('ships consistent 1.3.1 metadata and generated project/global guidance', asyn
         'CONTEXTOS_ALLOW_AGENT_REVIEW',
         'ctx_maintain. Start with status',
         'verify, doctor, backup_create or infra_import',
+        'Use help for the action list and kinds.',
         'task_rollback or verify_apply',
         'show the dry-run summary to the user and obtain approval',
         'confirmToken as confirm_token',
+        'Review a refreshed preview before confirming it.',
         'Never roll back user decisions.',
-        'Only ask the user to run contextos init or contextos update.',
-        'Propose the command from update_check and let the user run it.'
+        'Leave contextos init and contextos update to the user.',
+        'Share the command from update_check or backup_restore_preview',
+        'have the user stop the daemon before restoring.'
       ])
         expect(block).toContain(term);
       expect(block).not.toContain('Use the CLI for maintenance');

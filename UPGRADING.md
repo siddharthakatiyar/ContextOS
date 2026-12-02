@@ -6,7 +6,7 @@ Reconnect your coding agent after upgrading so it loads the new `ctx_maintain` M
 
 `maintenance.allowAgentMutations` defaults to `true`. Set it to `false` to disable maintenance writes and confirmed destructive actions. Set `CONTEXTOS_MAINTENANCE_READONLY=1` in the daemon environment and restart the daemon to force read-only maintenance regardless of config. Destructive previews remain available in read-only mode without a token.
 
-Call `task_rollback` or `verify_apply` without a token to preview its effects. After approving the preview, repeat the call with the same arguments and scope and pass the returned `confirmToken` as `confirm_token`. The token is valid once, for up to 10 minutes, on the same daemon. If the affected record IDs change, the tool refuses execution and returns a fresh preview for review. MCP task rollback reports and skips user decisions.
+Call `task_rollback` or `verify_apply` without a token to preview its effects. After approving the preview, repeat the call with the same arguments, scope and verbosity and pass the returned `confirmToken` as `confirm_token`. The token is valid once, for up to 10 minutes, on the same daemon. If the affected record IDs or the evidence verification plan change, the tool refuses execution and returns a fresh preview for review. MCP task rollback reports and skips user decisions.
 
 Initialization, package updates and actual backup restoration remain CLI-only. `update_check` reports the installed version and the `contextos update` command, with an optional registry lookup via `args.check_registry: true`. `backup_restore_preview` returns the restore command. Stop the daemon before running an actual restore.
 
