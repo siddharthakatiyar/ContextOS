@@ -44,6 +44,8 @@ export interface VerificationReport {
 export interface VerifyOptions {
   scope?: VerifyScope;
   dryRun?: boolean;
+  /** Restrict a subsystem's refresh to graph records it owns. */
+  graphAuthor?: string;
   limit?: number;
   /** Only records updated or last verified at/after this epoch millisecond. */
   since?: number;
@@ -192,8 +194,11 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
   try {
     for (const table of ['verified_facts', 'verified_links'] as const) {
       const rows = db
-        .prepare(`SELECT id,payload,status,verified_at,stale_reason FROM ${table} ORDER BY id`)
-        .all() as Row[];
+        .prepare(
+          `SELECT id,payload,status,verified_at,stale_reason FROM ${table}
+           WHERE @author IS NULL OR author=@author ORDER BY id`
+        )
+        .all({ author: options.graphAuthor ?? null }) as Row[];
       for (const row of rows) {
         if (report.checked >= limit) break;
         const record = JSON.parse(row.payload) as RecordData;
@@ -326,6 +331,7 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
     }
+    if (options.graphAuthor !== undefined) return report;
     // Legacy facts have no source-evidence fields in the current schema.
     for (const source of session.registry.listAll()) {
       if (session.viewIds && !session.viewIds.includes(source.repoId)) continue;

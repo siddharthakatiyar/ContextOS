@@ -32,7 +32,7 @@ function escapeCdata(text: string): string {
 
 /** B20: Prefer summary === '[stub]'; avoid misclassifying one-liners with em-dash. */
 function isStub(chunk: ScoredChunk): boolean {
-  return chunk.summary === '[stub]';
+  return chunk.summary === '[stub]' || !chunk.content.trim();
 }
 
 function signatureLine(chunk: ScoredChunk): string {
@@ -200,8 +200,8 @@ function formatMergedFileGroup(
       if (c.startLine != null) return `L${c.startLine}`;
       return '';
     })
-    .filter(Boolean)
-    .join(', ');
+    .filter(Boolean);
+  const uniqueLabels = [...new Set(labels)].join(', ');
   const loc = locLabel(
     {
       ...chunks[0],
@@ -211,7 +211,7 @@ function formatMergedFileGroup(
     displayPath,
     repoRoot
   );
-  let out = labels ? `\`${labels}\` (\`${loc}\`):\n` : `\`${loc}\`:\n`;
+  let out = uniqueLabels ? `\`${uniqueLabels}\` (\`${loc}\`):\n` : `\`${loc}\`:\n`;
   out += `\`\`\`${lang}\n`;
   out += chunks.map((c) => c.content.trim()).join('\n//---\n');
   out += `\n\`\`\`\n`;
@@ -263,7 +263,7 @@ function formatStubs(stubs: ScoredChunk[]): string {
         if (s.sectionTitle) return `${s.sectionTitle}${range}`;
         return stubLocLabel(s);
       });
-      out += `- \`${fileKey}\`: ${parts.map((p) => `\`${p}\``).join(', ')}\n`;
+      out += `- \`${fileKey}\`: ${[...new Set(parts)].map((p) => `\`${p}\``).join(', ')}\n`;
     }
   }
   out +=
@@ -641,6 +641,11 @@ export function compile(result: RetrievalResult, opts: CompilerOptions): Compile
         return { id: chunk.id, representation } as const;
       });
     const includedSet = new Set(includedChunks.map((chunk) => chunk.id));
+    compiled.knowledgeText = new Map(
+      compressedChunks
+        .filter((c) => c.sourceFile === 'memory.fact' && includedSet.has(c.id) && !isStub(c))
+        .map((c) => [c.id, c.content.trim()])
+    );
     compiled.diagnostics = {
       tier,
       outputFormat: opts.outputFormat || 'markdown',

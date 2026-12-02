@@ -72,7 +72,8 @@ export async function importInfra(options: InfraOptions = {}): Promise<InfraImpo
   try {
     if (!options.dryRun) {
       await verifyKnowledge({
-        scope: { home: state.home, viewIds: state.sources.map((s) => s.repoId) }
+        scope: { home: state.home, viewIds: state.sources.map((s) => s.repoId) },
+        graphAuthor: INFRA_AUTHOR
       });
       graph = new GraphStore({ home: state.home, resolve: state.resolve });
     }

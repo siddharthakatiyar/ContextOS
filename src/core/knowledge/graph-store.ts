@@ -782,11 +782,42 @@ export class GraphStore {
     recordKnowledgeOperation('forget', id, context, this.options.home);
     return this.remove('verified_facts', id);
   }
-  /** Export only knowledge wholly owned by the selected views, preserving provenance. */
+  /** Archive mode applies logical fact scope and checks evidence without updating records. */
   exportKnowledge(
     viewIds: string[],
-    includeStale = false
+    includeStale = false,
+    archiveScope?: FactAccess
   ): { links: VerifiedLink[]; facts: VerifiedFact[] } {
+    if (archiveScope) {
+      const inView = new Set(viewIds);
+      const inArchive = (record: VerifiedFact | VerifiedLink) =>
+        knowledgeIsVisible(record, this.taskId) &&
+        (includeStale || record.status !== 'stale') &&
+        record.evidence.every((item) => inView.has(item.viewId)) &&
+        this.evidenceStatus(record.evidence) === 'valid';
+      const facts = this.records<VerifiedFact>('verified_facts')
+        .filter(inArchive)
+        .flatMap((fact) => {
+          const inScope =
+            fact.scope === 'group'
+              ? archiveScope.groupId === fact.scopeId
+              : fact.scope === 'project'
+                ? archiveScope.projectIds?.includes(fact.scopeId)
+                : inView.has(fact.scopeId);
+          if (!inScope) return [];
+          if (fact.viewIds.every((id) => inView.has(id))) return [fact];
+          // Evidence-free decisions belong to their group/project, even when the
+          // archive excludes the view that was active when the decision was saved.
+          if (fact.provenance !== 'user' || fact.scope === 'view' || fact.evidence.length)
+            return [];
+          const anchor = viewIds.find(
+            (id) =>
+              fact.scope === 'group' || this.options.resolve(id).source.projectId === fact.scopeId
+          );
+          return anchor ? [{ ...fact, viewIds: [anchor] }] : [];
+        });
+      return { facts, links: this.records<VerifiedLink>('verified_links').filter(inArchive) };
+    }
     return {
       links: this.listLinks({ viewIds, includeStale }),
       facts: this.records<VerifiedFact>('verified_facts')
