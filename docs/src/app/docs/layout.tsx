@@ -13,6 +13,7 @@ const navGroups = [
     title: "Reference",
     links: [
       { title: "CLI Commands", href: "/docs/reference/cli" },
+      { title: "MCP Tools", href: "/docs/reference/mcp" },
       { title: "Configuration", href: "/docs/reference/configuration" },
       { title: "API Stability & SemVer", href: "/docs/stability" },
     ]

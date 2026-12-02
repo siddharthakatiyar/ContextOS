@@ -10,32 +10,45 @@ import {
 } from '../../src/cli/utils/agent-instructions.js';
 import { globalInstructionsBlock } from '../../src/cli/utils/global-agent-setup.js';
 
-it('ships consistent 1.3.0 metadata and generated project/global guidance', async () => {
+it('ships consistent 1.3.1 metadata and generated project/global guidance', async () => {
   const fixture = await createFixtureGroup();
   try {
-    expect(getPackageVersion()).toBe('1.3.0');
+    expect(getPackageVersion()).toBe('1.3.1');
     const lock = JSON.parse(
       fs.readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8')
     );
     expect([lock.version, lock.packages[''].version, lock.packages.docs.version]).toEqual([
-      '1.3.0',
-      '1.3.0',
-      '1.3.0'
+      '1.3.1',
+      '1.3.1',
+      '1.3.1'
     ]);
+    const docs = JSON.parse(
+      fs.readFileSync(new URL('../../docs/package.json', import.meta.url), 'utf8')
+    );
+    expect(docs.version).toBe('1.3.1');
     const sbom = JSON.parse(
       fs.readFileSync(new URL('../../docs/sbom.cdx.json', import.meta.url), 'utf8')
     );
-    expect(sbom.metadata.component.version).toBe('1.3.0');
-    expect(JSON.stringify(sbom)).not.toMatch(/(?:contextos|docs)@1\.2\.5/);
+    expect(sbom.metadata.component.version).toBe('1.3.1');
+    expect(sbom.components).toContainEqual(
+      expect.objectContaining({ 'bom-ref': 'docs@1.3.1', version: '1.3.1' })
+    );
+    expect(JSON.stringify(sbom)).not.toMatch(/(?:contextos|docs)@(?:1\.2\.5|1\.3\.0)/);
+    const notices = fs.readFileSync(
+      new URL('../../THIRD-PARTY-NOTICES.md', import.meta.url),
+      'utf8'
+    );
+    expect(notices).toContain('@siddharthakatiyar/contextos@1.3.1');
+    expect(notices).toContain('docs@1.3.1');
     const backup = await createBackup({ home: path.join(fixture.home, '.contextos') });
-    expect(backup.manifest.contextosVersion).toBe('1.3.0');
+    expect(backup.manifest.contextosVersion).toBe('1.3.1');
     const root = fixture.sources.find((s) => s.name === 'service-a')!.rootPath;
     installAgentInstructions(root);
     expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toContain(
       agentInstructionsBlock()
     );
     for (const block of [agentInstructionsBlock(), globalInstructionsBlock()]) {
-      expect(block).toContain('instructions v1.3.0');
+      expect(block).toContain('instructions v1.3.1');
       for (const term of [
         'ctx_review',
         'ctx_impact',
@@ -47,14 +60,17 @@ it('ships consistent 1.3.0 metadata and generated project/global guidance', asyn
         'knowledge.review',
         'CONTEXTOS_REVIEW_MODE',
         'CONTEXTOS_ALLOW_AGENT_REVIEW',
-        'contextos verify',
-        'backup',
-        'review',
-        'task',
-        'infra',
-        'impact'
+        'ctx_maintain. Start with status',
+        'verify, doctor, backup_create or infra_import',
+        'task_rollback or verify_apply',
+        'show the dry-run summary to the user and obtain approval',
+        'confirmToken as confirm_token',
+        'Never roll back user decisions.',
+        'Only ask the user to run contextos init or contextos update.',
+        'Propose the command from update_check and let the user run it.'
       ])
         expect(block).toContain(term);
+      expect(block).not.toContain('Use the CLI for maintenance');
     }
   } finally {
     await fixture.cleanup();
