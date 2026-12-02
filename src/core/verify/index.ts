@@ -46,6 +46,8 @@ export interface VerificationReport {
 export interface VerifyOptions {
   scope?: VerifyScope;
   dryRun?: boolean;
+  /** Restrict a subsystem's refresh to graph records it owns. */
+  graphAuthor?: string;
   limit?: number;
   /** Only records updated or last verified at/after this epoch millisecond. */
   since?: number;
@@ -300,8 +302,11 @@ async function sweep(
     for (const table of ['verified_facts', 'verified_links'] as const) {
       if (!connection) break;
       const rows = connection
-        .prepare(`SELECT id,payload,status,verified_at,stale_reason FROM ${table} ORDER BY id`)
-        .all() as Row[];
+        .prepare(
+          `SELECT id,payload,status,verified_at,stale_reason FROM ${table}
+           WHERE @author IS NULL OR author=@author ORDER BY id`
+        )
+        .all({ author: options.graphAuthor ?? null }) as Row[];
       for (const row of rows) {
         if (report.checked >= limit) break;
         const record = JSON.parse(row.payload) as RecordData;
@@ -427,7 +432,8 @@ async function sweep(
       }
     }
     // Legacy facts have no source-evidence fields in the current schema.
-    for (const source of session.registry.listAll()) {
+    const legacySources = options.graphAuthor === undefined ? session.registry.listAll() : [];
+    for (const source of legacySources) {
       if (session.viewIds && !session.viewIds.includes(source.repoId)) continue;
       if (report.checked >= limit) break;
       try {
@@ -459,7 +465,14 @@ async function sweep(
     }
     const plan = buildPlan(changes);
     const saveCoverage = () => {
-      if (!connection || dryRun || options.limit !== undefined || since !== undefined) return;
+      if (
+        !connection ||
+        dryRun ||
+        options.graphAuthor !== undefined ||
+        options.limit !== undefined ||
+        since !== undefined
+      )
+        return;
       const now = Date.now();
       const ids = session.viewIds ?? session.registry.listAll().map((s) => s.repoId);
       const save = connection.prepare(

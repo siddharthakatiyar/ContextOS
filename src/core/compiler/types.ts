@@ -2,6 +2,8 @@ export interface CompiledContext {
   output: string;
   tokenCount: number;
   diagnostics?: CompilerDiagnostics;
+  /** Body or excerpt actually rendered for a saved knowledge hit. */
+  knowledgeText?: Map<string, string>;
 }
 
 export interface CompilerDiagnostics {

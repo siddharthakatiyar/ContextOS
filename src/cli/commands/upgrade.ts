@@ -739,7 +739,7 @@ function run(
     .trim();
 }
 
-function findPackageRoot(start: string): string {
+export function findPackageRoot(start: string): string {
   let current = path.resolve(start);
   while (true) {
     const manifest = path.join(current, 'package.json');
