@@ -53,6 +53,22 @@ it('diagnoses, verifies, confirms changed knowledge and manages backups over com
       structuredContent: result.structuredContent as Record<string, unknown> | undefined
     };
   };
+  // Verification correctly defers while a view is changing, so wait for the view to be
+  // quiet after touching evidence files instead of racing the daemon on slower machines.
+  const quiet = async (milliseconds: number) => {
+    const deadline = Date.now() + 60_000;
+    let last = -1;
+    let since = Date.now();
+    while (Date.now() < deadline) {
+      const view = fixture.registry.resolve(source.repoId);
+      if (view.state !== 'ready' || view.generation !== last) {
+        last = view.generation;
+        since = Date.now();
+      } else if (Date.now() - since >= milliseconds) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('View did not become quiet');
+  };
   try {
     const selectedIndex = fixture.runtime.get(source).db;
     const chunk = selectedIndex
@@ -78,6 +94,9 @@ it('diagnoses, verifies, confirms changed knowledge and manages backups over com
     new KnowledgeStore(selectedIndex).learnFact('Legacy fact without evidence', 'general');
     await client.connect(transport);
     fs.unlinkSync(fact.evidence[0].file);
+    // The daemon starts watchers on a 5 second refresh; a starting watcher reconciles the
+    // index with the files on disk. Wait past that window so no reindex lands mid-test.
+    await quiet(7000);
 
     const reading = await call('verify', { args: { limit: 1 } });
     expect(reading.isError).not.toBe(true);
@@ -119,8 +138,6 @@ it('diagnoses, verifies, confirms changed knowledge and manages backups over com
 
     const confirm = refused.structuredContent?.confirmToken;
     const applied = await call('verify_apply', { args, confirm_token: confirm });
-    if (applied.isError)
-      console.error('APPLIED-ERR', JSON.stringify(applied.structuredContent).slice(0, 1500));
     expect(applied.isError).not.toBe(true);
     expect(applied.structuredContent).toMatchObject({
       dryRun: false,
