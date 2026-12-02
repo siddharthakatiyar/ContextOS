@@ -53,22 +53,6 @@ it('diagnoses, verifies, confirms changed knowledge and manages backups over com
       structuredContent: result.structuredContent as Record<string, unknown> | undefined
     };
   };
-  // Verification correctly defers while a view is changing, so wait for the view to be
-  // quiet after touching evidence files instead of racing the daemon on slower machines.
-  const quiet = async (milliseconds: number) => {
-    const deadline = Date.now() + 60_000;
-    let last = -1;
-    let since = Date.now();
-    while (Date.now() < deadline) {
-      const view = fixture.registry.resolve(source.repoId);
-      if (view.state !== 'ready' || view.generation !== last) {
-        last = view.generation;
-        since = Date.now();
-      } else if (Date.now() - since >= milliseconds) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error('View did not become quiet');
-  };
   try {
     const selectedIndex = fixture.runtime.get(source).db;
     const chunk = selectedIndex
@@ -93,10 +77,13 @@ it('diagnoses, verifies, confirms changed knowledge and manages backups over com
     const excluded = remember('A user decision outside the selected view', 'user', other);
     new KnowledgeStore(selectedIndex).learnFact('Legacy fact without evidence', 'general');
     await client.connect(transport);
-    fs.unlinkSync(fact.evidence[0].file);
-    // The daemon starts watchers on a 5 second refresh; a starting watcher reconciles the
-    // index with the files on disk. Wait past that window so no reindex lands mid-test.
-    await quiet(7000);
+    // Break the saved evidence without touching any file, so the daemon's watcher has
+    // nothing to react to and no reindex can land between the preview and the confirm.
+    store
+      .prepare(
+        "UPDATE verified_facts SET payload=json_set(payload,'$.evidence[0].chunkHash','changed-hash') WHERE id IN (?, ?)"
+      )
+      .run(fact.id, user.id);
 
     const reading = await call('verify', { args: { limit: 1 } });
     expect(reading.isError).not.toBe(true);
@@ -144,10 +131,10 @@ it('diagnoses, verifies, confirms changed knowledge and manages backups over com
       affectedCount: 2,
       items: expect.arrayContaining([expect.objectContaining({ id: fact.id, applied: true })])
     });
-    expect(getRow(fact.id)).toMatchObject({ status: 'stale', stale_reason: 'file deleted' });
+    expect(getRow(fact.id)).toMatchObject({ status: 'stale', stale_reason: 'content changed' });
     expect(getRow(user.id)).toMatchObject({
       status: 'verified',
-      stale_reason: 'needs review: file deleted'
+      stale_reason: 'needs review: content changed'
     });
     expect(getRow(excluded.id)).toMatchObject({ status: 'verified', stale_reason: null });
     expect(
