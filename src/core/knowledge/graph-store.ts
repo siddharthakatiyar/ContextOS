@@ -1,4 +1,4 @@
-import { openGraphDatabase } from './graph-database.js';
+import { openExistingGraphDatabase, openGraphDatabase } from './graph-database.js';
 import { recordKnowledgeOperation } from './audit.js';
 import Database from 'better-sqlite3';
 import {
@@ -72,6 +72,7 @@ export interface GraphSource {
 }
 export interface GraphOptions {
   home?: string;
+  readonly?: boolean;
   resolve: (viewId: string) => GraphSource;
 }
 export interface LinkInput extends KnowledgeMetadata {
@@ -126,7 +127,8 @@ export class GraphStore {
   }
   private fileHashes = new Map<string, { stamp: string; hash: string }>();
   constructor(private options: GraphOptions) {
-    this.db = openGraphDatabase(path.join(options.home ?? getContextOSHome(), 'graph.db'));
+    const file = path.join(options.home ?? getContextOSHome(), 'graph.db');
+    this.db = options.readonly ? openExistingGraphDatabase(file) : openGraphDatabase(file);
   }
   close(): void {
     this.db.close();

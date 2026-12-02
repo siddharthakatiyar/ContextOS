@@ -19,6 +19,8 @@ export type MaintenanceArgs = Record<string, unknown>;
 export interface MaintenancePreview {
   result: unknown;
   affectedRecordIds: string[];
+  /** Optional fingerprints of the current rows and their intended changes. */
+  stateDigest?: string;
 }
 
 export interface MaintenanceContext {

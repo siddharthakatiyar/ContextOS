@@ -6,7 +6,12 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { createFixtureGroup } from '../helpers/create-fixture-group.js';
 import { GraphStore, type VerifiedFact } from '../../src/core/knowledge/graph-store.js';
 import { entityRef } from '../../src/core/workspace/identity.js';
-import { verifyKnowledge, getStalenessSummary } from '../../src/core/verify/index.js';
+import {
+  getStalenessSummary,
+  verifyKnowledge,
+  verifyKnowledgeWithPlan,
+  VerificationStateChangedError
+} from '../../src/core/verify/index.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -193,6 +198,30 @@ describe('knowledge re-verification', { timeout: 30_000 }, () => {
     });
     expect(read()).toEqual(before);
     expect(graph.revision()).toBe(revision);
+  });
+  it('refuses a changed plan atomically and reverifies stale rows if evidence returns', async () => {
+    const contents = fs.readFileSync(chunk.source_file);
+    const valid = await verifyKnowledgeWithPlan({ scope: scope() });
+    const before = read();
+    fs.unlinkSync(chunk.source_file);
+    const stale = await verifyKnowledgeWithPlan({ scope: scope() });
+    expect(stale.plan.affectedRecordIds).toEqual(valid.plan.affectedRecordIds);
+    expect(stale.plan.stateDigest).not.toBe(valid.plan.stateDigest);
+    await expect(verifyKnowledgeWithPlan({ scope: scope() }, valid.plan)).rejects.toBeInstanceOf(
+      VerificationStateChangedError
+    );
+    expect(read()).toEqual(before);
+    expect(getStalenessSummary(scope()).lastSweepAt).toBeNull();
+    await verifyKnowledgeWithPlan({ scope: scope() }, stale.plan);
+    expect(read()).toMatchObject({ status: 'stale', stale_reason: 'file deleted' });
+    expect(getStalenessSummary(scope()).lastSweepAt).toEqual(expect.any(Number));
+    fs.writeFileSync(chunk.source_file, contents);
+    const restored = await verifyKnowledgeWithPlan({ scope: scope() });
+    expect(restored.affectedItems).toMatchObject([
+      { id: fact.id, storedStatus: 'stale', status: 'verified', applied: false }
+    ]);
+    await verifyKnowledgeWithPlan({ scope: scope() }, restored.plan);
+    expect(read()).toMatchObject({ status: 'verified', stale_reason: null });
   });
   it('marks deleted files stale and restores stale items when the exact evidence returns', async () => {
     const contents = fs.readFileSync(chunk.source_file, 'utf8');

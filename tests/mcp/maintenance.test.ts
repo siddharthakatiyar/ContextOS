@@ -208,13 +208,6 @@ it('confirms task rollback through the compiled MCP server and preserves user de
     });
     expect(JSON.stringify(statusReply.structuredContent).length).toBeLessThan(1000);
 
-    const stubReply = await client.callTool({
-      name: 'ctx_maintain',
-      arguments: { ...selector, action: 'backup_create' }
-    });
-    expect(stubReply.isError).toBe(true);
-    expect(stubReply.structuredContent).toMatchObject({ error: 'not_available_yet' });
-
     const tasksReply = await client.callTool({
       name: 'ctx_maintain',
       arguments: { ...selector, action: 'task_list', verbose: true }

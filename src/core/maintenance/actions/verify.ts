@@ -1,6 +1,34 @@
-import { notAvailableAction } from './not-available.js';
-export default notAvailableAction(
-  'verify',
-  'read',
-  'Check saved knowledge against current evidence.'
-);
+import { verifyKnowledge } from '../../verify/index.js';
+import type { MaintenanceAction } from '../types.js';
+import {
+  evidenceOutcomes,
+  knowledgeScope,
+  readStoredKnowledge,
+  resultLimit,
+  verificationScope
+} from './verification-report.js';
+
+const verify: MaintenanceAction = {
+  name: 'verify',
+  kind: 'read',
+  summary: 'Check evidence for saved knowledge in selected views.',
+  async run(ctx, args) {
+    const limit = resultLimit(ctx, args);
+    const report = await verifyKnowledge({ scope: verificationScope(ctx), dryRun: true });
+    // Prefer findings over successful checks while preserving stable engine order per outcome.
+    const priorities = ['stale', 'unverifiable', 'deferred', 'evidence moved', 'still-valid'];
+    const items = [...report.items].sort(
+      (a, b) => priorities.indexOf(a.outcome) - priorities.indexOf(b.outcome)
+    );
+    return {
+      dryRun: true,
+      knowledgeScope: knowledgeScope(ctx),
+      storedKnowledge: readStoredKnowledge(ctx),
+      evidenceOutcomes: evidenceOutcomes(report),
+      items: items.slice(0, limit),
+      omittedItems: Math.max(0, items.length - limit),
+      ...(ctx.verbose ? { outcomeCounts: report.counts } : {})
+    };
+  }
+};
+export default verify;

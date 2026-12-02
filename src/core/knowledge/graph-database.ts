@@ -1,7 +1,16 @@
 import Database from 'better-sqlite3';
 import { backupBeforeMigration } from '../backup/pre-migration.js';
-import { preparePrivateStateFile, tightenPrivateStateFile } from '../../utils/secure-state.js';
+import {
+  assertNoSymlinkInPath,
+  preparePrivateStateFile,
+  tightenPrivateStateFile
+} from '../../utils/secure-state.js';
 import { migrateKnowledgeColumns } from './write-context.js';
+
+/** Maintenance reads must never initialize or migrate the graph. */
+export function openExistingGraphDatabase(file: string, readonly = true): Database.Database {
+  return new Database(assertNoSymlinkInPath(file), { readonly, fileMustExist: true });
+}
 
 /** Every graph connection must pass this gate: file existence does not imply schema readiness. */
 export function openGraphDatabase(file: string, readonly = false): Database.Database {

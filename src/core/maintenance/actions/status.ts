@@ -1,11 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getStalenessSummary, verifyKnowledge } from '../../verify/index.js';
-import { listKnowledge } from '../../knowledge/review.js';
+import { verifyKnowledge } from '../../verify/index.js';
 import { listBackups } from '../../backup/index.js';
 import { getPackageVersion } from '../../../utils/version.js';
 import { maintenanceMutationPolicy } from '../policy.js';
 import type { MaintenanceAction } from '../types.js';
+import {
+  evidenceOutcomes,
+  knowledgeScope,
+  readStoredKnowledge,
+  verificationScope
+} from './verification-report.js';
 
 const status: MaintenanceAction = {
   name: 'status',
@@ -13,32 +18,23 @@ const status: MaintenanceAction = {
   summary: 'Show verification, review, backup, graph and index readiness.',
   async run(ctx) {
     const graphPath = path.join(ctx.home, 'graph.db');
-    let lastVerifySweepAt: number | null = null;
-    let staleCount = 0;
-    let unverifiableCount = 0;
-    if (fs.existsSync(graphPath)) {
-      const selected = { home: ctx.home, viewIds: ctx.scope.repoIds };
-      const freshness = getStalenessSummary(selected);
-      const sweep = await verifyKnowledge({ scope: selected, dryRun: true });
-      lastVerifySweepAt = freshness.lastSweepAt;
-      staleCount = sweep.counts.stale;
-      unverifiableCount = sweep.counts.unverifiable;
-    }
-    const proposedAwaitingReviewCount = listKnowledge({
-      scope: ctx.scope,
-      home: ctx.home,
-      status: 'proposed'
-    }).length;
+    const stored = readStoredKnowledge(ctx);
+    const outcomes = evidenceOutcomes(
+      await verifyKnowledge({ scope: verificationScope(ctx), dryRun: true })
+    );
     const backup = listBackups(ctx.home)[0];
     const backupAt = backup ? Date.parse(backup.manifest.completedAt) : NaN;
     const indexesReady = ctx.scope.sources.filter(
       (source) => source.state === 'ready' && fs.existsSync(source.dbPath)
     ).length;
     return {
-      lastVerifySweepAt,
-      staleCount,
-      unverifiableCount,
-      proposedAwaitingReviewCount,
+      lastVerifySweepAt: stored.lastSweepAt,
+      staleCount: outcomes.stale,
+      unverifiableCount: outcomes.unverifiable,
+      proposedAwaitingReviewCount: stored.byStatus.proposed,
+      knowledgeScope: knowledgeScope(ctx),
+      storedKnowledge: stored,
+      evidenceOutcomes: outcomes,
       lastBackup: backup
         ? {
             completedAt: backup.manifest.completedAt,

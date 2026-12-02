@@ -14,10 +14,11 @@ export const verifyCommand = new Command('verify')
         scope: options.scope ?? { cwd: process.cwd() },
         dryRun: !options.fix || !!options.dryRun
       });
+      const scope = options.scope ?? 'current checkout';
       console.log(
         options.json
-          ? JSON.stringify(report, null, 2)
-          : `${report.checked} knowledge items checked${report.dryRun ? ' (report only)' : ''}: ${Object.entries(
+          ? JSON.stringify({ ...report, scope, countType: 'evidence outcomes' }, null, 2)
+          : `${report.checked} knowledge items checked for ${scope}${report.dryRun ? ' (report only)' : ''}. Evidence outcomes: ${Object.entries(
               report.counts
             )
               .map(([key, value]) => `${value} ${key}`)

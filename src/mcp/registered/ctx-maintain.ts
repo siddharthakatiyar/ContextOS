@@ -13,6 +13,7 @@ import {
   type MaintenancePreview
 } from '../../core/maintenance/index.js';
 import { recordMaintenanceOperation } from '../../core/knowledge/audit.js';
+import { VerificationStateChangedError } from '../../core/verify/index.js';
 import type { WorkspaceKnowledgeContext } from '../tools/knowledge.js';
 import {
   isMaintenanceActionUnavailable,
@@ -31,6 +32,11 @@ function scopeKey(scope: MaintenanceContext['scope']): string {
     activeRepoId: scope.activeRepoId ?? null,
     repoIds: [...scope.repoIds].sort()
   });
+}
+
+function previewDigest(preview: MaintenancePreview): string {
+  const ids = digestRecordIds(preview.affectedRecordIds);
+  return preview.stateDigest === undefined ? ids : canonicalJson([ids, preview.stateDigest]);
 }
 
 function objectValue(value: unknown): Record<string, unknown> {
@@ -137,7 +143,7 @@ export default function register(c: WorkspaceKnowledgeContext): void {
               action: action.name,
               args: { args, verbose },
               scope: scopeKey(scope),
-              digest: digestRecordIds(preview.affectedRecordIds)
+              digest: previewDigest(preview)
             });
             return response({ preview: true, ...output, confirmToken }, verbose);
           }
@@ -157,7 +163,7 @@ export default function register(c: WorkspaceKnowledgeContext): void {
             action: action.name,
             args: { args, verbose },
             scope: scopeKey(scope),
-            digest: digestRecordIds(preview.affectedRecordIds)
+            digest: previewDigest(preview)
           };
           const checked = confirmationTokens.consume(String(raw.confirm_token), expected);
           if (!checked.ok) {
@@ -180,13 +186,16 @@ export default function register(c: WorkspaceKnowledgeContext): void {
           try {
             return response(objectValue(await action.run(context, args)), verbose);
           } catch (error) {
-            if (errorMessage(error).includes('Task writes changed after preview')) {
+            if (
+              error instanceof VerificationStateChangedError ||
+              errorMessage(error).includes('Task writes changed after preview')
+            ) {
               const refreshed = (await action.preview!(baseContext, args)) as MaintenancePreview;
               const nextToken = confirmationTokens.issue({
                 action: action.name,
                 args: { args, verbose },
                 scope: scopeKey(scope),
-                digest: digestRecordIds(refreshed.affectedRecordIds)
+                digest: previewDigest(refreshed)
               });
               return response(
                 {
