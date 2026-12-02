@@ -119,6 +119,8 @@ it('diagnoses, verifies, confirms changed knowledge and manages backups over com
 
     const confirm = refused.structuredContent?.confirmToken;
     const applied = await call('verify_apply', { args, confirm_token: confirm });
+    if (applied.isError)
+      console.error('APPLIED-ERR', JSON.stringify(applied.structuredContent).slice(0, 1500));
     expect(applied.isError).not.toBe(true);
     expect(applied.structuredContent).toMatchObject({
       dryRun: false,
