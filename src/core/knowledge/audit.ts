@@ -41,6 +41,25 @@ export function recordKnowledgeOperation(
   );
 }
 
+/** Audit a maintenance action without adding a schema migration or recording record content. */
+export function recordMaintenanceOperation(
+  action: string,
+  context: KnowledgeWriteContext = {},
+  home = getContextOSHome()
+): void {
+  const file = preparePrivateStateFile(path.join(home, 'knowledge-audit.jsonl'));
+  fs.appendFileSync(
+    file,
+    JSON.stringify({
+      operation: 'maintenance',
+      action,
+      at: Date.now(),
+      ...resolveKnowledgeWriteContext(context, {})
+    }) + '\n',
+    { mode: 0o600 }
+  );
+}
+
 /** Session provenance lives in the existing audit sidecar, without schema changes. */
 export function sessionKnowledgeMetadata(
   home = getContextOSHome()

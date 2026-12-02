@@ -18,6 +18,7 @@ export interface PipelineConfig {
 
 export interface ContextOSConfig {
   knowledge?: { review?: boolean; sessionTtlHours?: number };
+  maintenance?: { allowAgentMutations?: boolean };
   dbPath: string;
   globalContextDir: string;
 
@@ -73,6 +74,7 @@ export const configJsonSchema = z
     knowledge: z
       .object({ review: z.boolean().optional(), sessionTtlHours: z.number().positive().optional() })
       .optional(),
+    maintenance: z.object({ allowAgentMutations: z.boolean().optional() }).optional(),
     indexing: z.object({ infra: z.boolean().optional() }).optional(),
     dbPath: z.string().optional(),
     globalContextDir: z.string().optional(),

@@ -12,6 +12,17 @@
       },
       "additionalProperties": false
     },
+    "maintenance": {
+      "type": "object",
+      "properties": {
+        "allowAgentMutations": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow ContextOS MCP agents to run non-destructive maintenance writes and confirmed destructive maintenance actions."
+        }
+      },
+      "additionalProperties": false
+    },
     "indexing": {
       "type": "object",
       "properties": { "infra": { "type": "boolean", "default": true } },

@@ -29,6 +29,7 @@ import learn_fact from './registered/learn-fact.js';
 import forget_fact from './registered/forget-fact.js';
 import rate_chunk from './registered/rate-chunk.js';
 import contextos_update_status from './registered/contextos-update-status.js';
+import ctx_maintain from './registered/ctx-maintain.js';
 
 type Entry =
   | { name: string; kind: 'workspace'; register: (context: WorkspaceToolContext) => void }
@@ -63,5 +64,6 @@ export const workspaceToolRegistry: readonly Entry[] = [
   { name: 'learn_fact', kind: 'workspace', register: learn_fact },
   { name: 'forget_fact', kind: 'workspace', register: forget_fact },
   { name: 'rate_chunk', kind: 'workspace', register: rate_chunk },
-  { name: 'contextos_update_status', kind: 'workspace', register: contextos_update_status }
+  { name: 'contextos_update_status', kind: 'workspace', register: contextos_update_status },
+  { name: 'ctx_maintain', kind: 'knowledge', register: ctx_maintain }
 ];
