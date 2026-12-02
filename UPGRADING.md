@@ -1,5 +1,15 @@
 # Upgrading ContextOS
 
+## 1.3.1
+
+Reconnect your coding agent after upgrading so it loads the new `ctx_maintain` MCP tool. This release adds no database migration. Routine maintenance starts with the `status` action. See the [maintenance action reference](README.md#agent-driven-maintenance-131).
+
+`maintenance.allowAgentMutations` defaults to `true`. Set it to `false` to disable maintenance writes and confirmed destructive actions. Set `CONTEXTOS_MAINTENANCE_READONLY=1` in the daemon environment and restart the daemon to force read-only maintenance regardless of config. Destructive previews remain available in read-only mode without a token.
+
+Call `task_rollback` or `verify_apply` without a token to preview its effects. After approving the preview, repeat the call with the same arguments and scope and pass the returned `confirmToken` as `confirm_token`. The token is valid once, for up to 10 minutes, on the same daemon. If the affected record IDs change, the tool refuses execution and returns a fresh preview for review. MCP task rollback reports and skips user decisions.
+
+Initialization, package updates and actual backup restoration remain CLI-only. `update_check` reports the installed version and the `contextos update` command, with an optional registry lookup via `args.check_registry: true`. `backup_restore_preview` returns the restore command. Stop the daemon before running an actual restore.
+
 ## 1.3.0
 
 Install the package and reconnect your coding agent. Existing schema 7 databases migrate automatically to schema 8; no manual SQL is needed. Before migration, ContextOS attempts an online SQLite backup in `pre-migration-backups/` beside each database, retaining the newest three per database. Backup failures warn and do not block migration; take an explicit `contextos backup --out <new-directory>` before an important upgrade. Use `contextos backup verify <directory>` and `contextos backup restore <directory> --dry-run` to inspect recovery. Stop the daemon before restoring.

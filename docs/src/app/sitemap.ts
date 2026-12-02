@@ -13,6 +13,7 @@ const STATIC_ROUTES: Array<{ path: string; changeFrequency: MetadataRoute.Sitema
   { path: "/docs/troubleshooting", changeFrequency: "monthly", priority: 0.7 },
   { path: "/docs/examples", changeFrequency: "monthly", priority: 0.7 },
   { path: "/docs/reference/cli", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/docs/reference/mcp", changeFrequency: "monthly", priority: 0.7 },
   { path: "/docs/reference/configuration", changeFrequency: "monthly", priority: 0.7 },
   { path: "/docs/database/schema", changeFrequency: "monthly", priority: 0.6 },
   { path: "/docs/algorithms/retrieval-pipeline", changeFrequency: "monthly", priority: 0.6 },

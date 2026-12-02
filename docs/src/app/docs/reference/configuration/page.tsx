@@ -1,6 +1,7 @@
 import { DocPage } from '@/components/docs/doc-page';
 import { SourceLink } from '@/components/docs/source-link';
 import { buildMetadata } from '@/lib/seo';
+import Link from 'next/link';
 
 export const metadata = buildMetadata({
   title: 'Configuration',
@@ -13,10 +14,28 @@ export default function ConfigurationDocs() {
     <DocPage
       title="Configuration"
       description="Configuring the ContextOS retrieval engine via .contextos/config.json."
-      prev={{ title: 'CLI Commands', href: '/docs/reference/cli' }}
+      prev={{ title: 'MCP Tools', href: '/docs/reference/mcp' }}
       next={{ title: 'Architecture', href: '/docs/architecture' }}
     >
       <SourceLink path="src/config/defaults.ts" />
+      <h2 id="agent-maintenance">Agent maintenance</h2>
+      <p>
+        <code>maintenance.allowAgentMutations</code> is a boolean that defaults to <code>true</code>
+        . Set it to <code>false</code> to block write actions and confirmed destructive actions in{' '}
+        <Link href="/docs/reference/mcp#ctx-maintain">ctx_maintain</Link>. Read actions and
+        destructive previews remain available. A read-only preview has no confirmation token.
+      </p>
+      <pre>
+        <code>{`{
+  "maintenance": {
+    "allowAgentMutations": false
+  }
+}`}</code>
+      </pre>
+      <p>
+        Set <code>CONTEXTOS_MAINTENANCE_READONLY=1</code> in the shared daemon environment and
+        restart the daemon to enforce read-only maintenance regardless of config.
+      </p>
       <h2>1.3.0 knowledge and infrastructure</h2>
       <pre>
         <code>{`knowledge:
