@@ -1,8 +1,10 @@
+import { z } from 'zod';
 import path from 'node:path';
 import { collectDoctorReport, type DoctorCheck } from '../../../cli/commands/doctor.js';
 import { DIAGNOSTIC_CLIENTS, type DiagnosticClient } from '../../../cli/utils/agent-diagnostics.js';
 import type { StalenessSummary } from '../../verify/index.js';
 import type { MaintenanceAction } from '../types.js';
+import { maintenanceArgs } from '../args.js';
 import { knowledgeScope, storedKnowledge, verificationScope } from './verification-report.js';
 
 const fixHints: Record<string, string> = {
@@ -33,6 +35,10 @@ function issue(check: DoctorCheck) {
 const doctor: MaintenanceAction = {
   name: 'doctor',
   kind: 'read',
+  argsSchema: maintenanceArgs({
+    client: z.enum(DIAGNOSTIC_CLIENTS).optional(),
+    noninteractive: z.boolean().optional()
+  }),
   summary: 'Diagnose local ContextOS health and show fixes.',
   async run(ctx, args) {
     const client = args.client as DiagnosticClient | undefined;

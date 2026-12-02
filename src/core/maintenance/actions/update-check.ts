@@ -1,9 +1,11 @@
+import { z } from 'zod';
 import { execFile } from 'node:child_process';
 import { devNull } from 'node:os';
 import { promisify } from 'node:util';
 import { getPackageVersion } from '../../../utils/version.js';
 import { checkForUpdates } from '../../updater/index.js';
 import type { MaintenanceAction } from '../types.js';
+import { maintenanceArgs } from '../args.js';
 
 async function installedKind(home: string, version: string) {
   try {
@@ -39,6 +41,7 @@ async function installedKind(home: string, version: string) {
 const action: MaintenanceAction = {
   name: 'update_check',
   kind: 'read',
+  argsSchema: maintenanceArgs({ check_registry: z.boolean().optional() }),
   summary: 'Report installed version and the contextos update command.',
   async run(ctx, args) {
     const installedVersion = getPackageVersion();

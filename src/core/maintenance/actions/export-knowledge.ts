@@ -11,10 +11,12 @@ import {
   writePrivateStateFile
 } from '../../../utils/secure-state.js';
 import type { MaintenanceAction } from '../types.js';
+import { maintenanceArgs } from '../args.js';
 
 const action: MaintenanceAction = {
   name: 'export_knowledge',
   kind: 'write',
+  argsSchema: maintenanceArgs(),
   summary: 'Export knowledge under the ContextOS state directory.',
   run(ctx) {
     const indexes = new Map(ctx.scope.sources.map((source) => [source.repoId, source] as const));

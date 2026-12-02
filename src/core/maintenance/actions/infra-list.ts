@@ -1,9 +1,11 @@
 import { listInfra } from '../../infra/index.js';
 import type { MaintenanceAction } from '../types.js';
+import { maintenanceArgs, paginationArgs } from '../args.js';
 
 const action: MaintenanceAction = {
   name: 'infra_list',
   kind: 'read',
+  argsSchema: maintenanceArgs(paginationArgs),
   summary: 'List imported infrastructure knowledge.',
   run(ctx, args) {
     const records = listInfra({ home: ctx.home, viewIds: ctx.scope.repoIds });

@@ -4,9 +4,18 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListToolsRequestSchema,
+  McpError
+} from '@modelcontextprotocol/sdk/types.js';
 import type { ListToolsResult } from '@modelcontextprotocol/sdk/types.js';
 import { getPackageVersion } from '../utils/version.js';
+
+function isMissingTool(message: string): boolean {
+  return /^(?:MCP error -32602: )*Tool(?: .+)? not found[.!]?$/i.test(message);
+}
 
 /** The handshake never imports the registry, opens a view, or starts a daemon. */
 export async function runHandshakeProxy(): Promise<void> {
@@ -17,8 +26,9 @@ export async function runHandshakeProxy(): Promise<void> {
     standard: ListToolsResult;
     legacy: ListToolsResult;
   };
+  const version = getPackageVersion();
   const server = new Server(
-    { name: 'contextos', version: getPackageVersion() },
+    { name: 'contextos', version },
     { capabilities: { tools: { listChanged: true } }, instructions: catalog.instructions }
   );
   let backend: Promise<Client> | undefined;
@@ -100,10 +110,44 @@ export async function runHandshakeProxy(): Promise<void> {
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     try {
       const client = await (backend ??= connect());
-      return await client.callTool(request.params, undefined, {
-        signal: extra.signal,
-        timeout: 120_000
-      });
+      const daemonVersion = client.getServerVersion()?.version;
+      const mismatch =
+        daemonVersion &&
+        daemonVersion !== 'unknown' &&
+        version !== 'unknown' &&
+        daemonVersion !== version;
+      const restartRequired = {
+        isError: true,
+        content: [
+          {
+            type: 'text' as const,
+            text: `ContextOS daemon is running ${daemonVersion} but this client is ${version}. New tools need the daemon restarted. Close other ContextOS clients and run contextos daemon start.`
+          }
+        ]
+      };
+      try {
+        const result = await client.callTool(request.params, undefined, {
+          signal: extra.signal,
+          timeout: 120_000
+        });
+        if (
+          mismatch &&
+          result.isError &&
+          Array.isArray(result.content) &&
+          result.content.some((item) => item.type === 'text' && isMissingTool(item.text))
+        )
+          return restartRequired;
+        return result;
+      } catch (error) {
+        if (
+          mismatch &&
+          error instanceof McpError &&
+          error.code === ErrorCode.InvalidParams &&
+          isMissingTool(error.message)
+        )
+          return restartRequired;
+        throw error;
+      }
     } catch (error) {
       return {
         isError: true,

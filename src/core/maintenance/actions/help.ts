@@ -1,8 +1,10 @@
 import type { MaintenanceAction } from '../types.js';
+import { maintenanceArgs } from '../args.js';
 
 const help: MaintenanceAction = {
   name: 'help',
   kind: 'read',
+  argsSchema: maintenanceArgs(),
   summary: 'List maintenance actions and one-line usage.',
   run(ctx) {
     return {

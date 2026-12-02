@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { restoreBackup } from '../../backup/index.js';
 import type { MaintenanceAction } from '../types.js';
+import { maintenanceArgs, backupIdArg, limitArg } from '../args.js';
 import { backupSummary, selectBackup } from './backup-summary.js';
 import { resultLimit } from './verification-report.js';
 
@@ -11,6 +12,7 @@ function shellPath(value: string) {
 const backupRestorePreview: MaintenanceAction = {
   name: 'backup_restore_preview',
   kind: 'read',
+  argsSchema: maintenanceArgs({ id: backupIdArg, limit: limitArg }),
   summary: 'Inspect restore destinations and show the offline restore command.',
   async run(ctx, args) {
     const limit = resultLimit(ctx, args);

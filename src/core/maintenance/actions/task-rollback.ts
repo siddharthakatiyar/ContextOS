@@ -1,5 +1,7 @@
+import { z } from 'zod';
 import { deleteByTask } from '../../knowledge/review.js';
 import type { MaintenanceAction, MaintenanceArgs, MaintenanceContext } from '../types.js';
+import { maintenanceArgs } from '../args.js';
 
 function taskId(args: MaintenanceArgs): string {
   if (Object.hasOwn(args, 'include_user'))
@@ -12,6 +14,9 @@ function taskId(args: MaintenanceArgs): string {
 const taskRollback: MaintenanceAction = {
   name: 'task_rollback',
   kind: 'destructive',
+  argsSchema: maintenanceArgs({
+    task_id: z.string().refine((id) => id.trim().length > 0, 'Task ID is required.')
+  }),
   summary: 'Preview then confirm deletion of one task’s non-user knowledge.',
   preview(ctx: MaintenanceContext, args: MaintenanceArgs) {
     const id = taskId(args);

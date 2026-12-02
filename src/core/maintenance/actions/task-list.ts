@@ -1,9 +1,11 @@
 import { listTasks } from '../../knowledge/review.js';
 import type { MaintenanceAction } from '../types.js';
+import { maintenanceArgs, paginationArgs } from '../args.js';
 
 const taskList: MaintenanceAction = {
   name: 'task_list',
   kind: 'read',
+  argsSchema: maintenanceArgs(paginationArgs),
   summary: 'List task IDs and counts for saved knowledge.',
   run(ctx, args) {
     const tasks = listTasks({ scope: ctx.scope, home: ctx.home });

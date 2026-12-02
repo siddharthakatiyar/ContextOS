@@ -1,6 +1,5 @@
 import Database from 'better-sqlite3';
 import os from 'node:os';
-import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WorkspaceRegistry } from '../../core/workspace/registry.js';
@@ -20,26 +19,12 @@ import {
   preparePrivateStateFile
 } from '../../utils/secure-state.js';
 import { verifiedDaemonProcess } from '../utils/daemon-process.js';
+import {
+  readDaemonStatus,
+  terminateVerifiedDaemon,
+  waitForProcessExit
+} from '../../core/daemon/control.js';
 import { getActiveUpgradeToken, isUpgradeInProgress } from '../../core/updater/upgrade-lock.js';
-
-async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      process.kill(pid, 0);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return true;
-      if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH';
-  }
-}
 
 /** This path discovery deliberately never opens the migrating WorkspaceRegistry. */
 function daemonPidPaths(all: boolean): string[] {
@@ -94,75 +79,15 @@ function daemonPidPaths(all: boolean): string[] {
   ];
 }
 
-interface DaemonStatus {
-  ok: boolean;
-  pid: number;
-  version: string;
-  group: string;
-}
-
-async function readDaemonStatus(group?: string): Promise<DaemonStatus> {
-  return new Promise((resolve, reject) => {
-    const socket = net.createConnection(workspaceSocketPath());
-    let buffer = '';
-    socket.setTimeout(1000, () => socket.destroy(new Error('Daemon status timed out')));
-    socket.once('connect', () =>
-      socket.write(JSON.stringify({ action: 'status', workspaceId: group }) + '\n')
-    );
-    socket.on('data', (data) => {
-      buffer += data.toString('utf8');
-      if (buffer.length > 8192) {
-        socket.destroy(new Error('Daemon status response is too large'));
-        return;
-      }
-      if (!buffer.includes('\n')) return;
-      try {
-        const status = JSON.parse(buffer.split('\n')[0]) as DaemonStatus;
-        if (
-          !status.ok ||
-          !Number.isSafeInteger(status.pid) ||
-          status.pid <= 0 ||
-          typeof status.version !== 'string' ||
-          typeof status.group !== 'string'
-        )
-          throw new Error('Invalid daemon status response');
-        resolve(status);
-      } catch (error) {
-        reject(error);
-      } finally {
-        socket.destroy();
-      }
-    });
-    socket.once('error', reject);
-    socket.once('close', () => reject(new Error('Daemon closed the status connection')));
-  });
-}
-
 /** The status protocol identifies the daemon; verify process identity before every signal. */
 async function replaceExistingDaemon(group: string): Promise<void> {
-  let previous: DaemonStatus;
+  let previous: Awaited<ReturnType<typeof readDaemonStatus>>;
   try {
-    previous = await readDaemonStatus(group);
+    previous = await readDaemonStatus(workspaceSocketPath(), group);
   } catch {
     return;
   }
-  const signal = (value: NodeJS.Signals) => {
-    if (!verifiedDaemonProcess(previous.pid))
-      throw new Error(
-        `Cannot verify ContextOS daemon PID ${previous.pid}; stop it manually before retrying.`
-      );
-    try {
-      process.kill(previous.pid, value);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-    }
-  };
-  signal('SIGTERM');
-  if (!(await waitForProcessExit(previous.pid, 3000))) {
-    signal('SIGKILL');
-    if (!(await waitForProcessExit(previous.pid, 3000)))
-      throw new Error(`Previous ContextOS daemon (PID ${previous.pid}) did not exit.`);
-  }
+  await terminateVerifiedDaemon(previous.pid);
   console.log(
     `Replaced previous ContextOS daemon (PID ${previous.pid}, version ${previous.version}, group ${previous.group}).`
   );
@@ -210,7 +135,7 @@ async function startDetached(group: string): Promise<void> {
         `Daemon failed to start: ${failure?.message ?? child.exitCode ?? child.signalCode}. Log: ${logPath}`
       );
     try {
-      const status = await readDaemonStatus(group);
+      const status = await readDaemonStatus(workspaceSocketPath(), group);
       // The CLI can re-exec (for example through the TypeScript launcher), so
       // the serving PID need not equal the spawned wrapper's PID.
       if (status.group === group) {
@@ -268,7 +193,7 @@ daemonCommand
       }
       if (options.keepExisting) {
         try {
-          await readDaemonStatus(group);
+          await readDaemonStatus(workspaceSocketPath(), group);
           return;
         } catch {
           // No live daemon answered; fall through and start one.
@@ -338,7 +263,10 @@ daemonCommand
   .option('--workspace <name>', 'Alias for --group')
   .action(async (options: { group?: string; workspace?: string }) => {
     try {
-      const status = await readDaemonStatus(options.group ?? options.workspace);
+      const status = await readDaemonStatus(
+        workspaceSocketPath(),
+        options.group ?? options.workspace
+      );
       console.log(
         `Daemon is RUNNING (PID ${status.pid}, version ${status.version}, group ${status.group})`
       );

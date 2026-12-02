@@ -1,4 +1,5 @@
 import type { MaintenanceAction, MaintenanceActionKind } from '../types.js';
+import { maintenanceArgs } from '../args.js';
 
 export class MaintenanceActionNotAvailableError extends Error {
   readonly code = 'not_available_yet';
@@ -23,6 +24,7 @@ export function notAvailableAction(
   const action: MaintenanceAction = {
     name,
     kind,
+    argsSchema: maintenanceArgs(),
     summary,
     ...(kind === 'destructive'
       ? {

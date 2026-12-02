@@ -8,7 +8,6 @@ import {
   canonicalJson,
   maintenanceActions,
   MaintenanceActionRegistry,
-  type MaintenanceArgs,
   type MaintenanceContext,
   type MaintenancePreview
 } from '../../core/maintenance/index.js';
@@ -61,6 +60,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isOutputLocationKey(key: string): boolean {
+  const words = key.replace(/([a-z])([A-Z])/g, '$1 $2');
+  return /(?:^|[^a-z0-9])(?:out|path|file|dir|output|destination)(?:$|[^a-z0-9])/i.test(words);
+}
+
 function tokenErrorReason(reason: string): string {
   const messages: Record<string, string> = {
     invalid_token: 'Confirmation token is invalid.',
@@ -75,38 +79,68 @@ function tokenErrorReason(reason: string): string {
 }
 
 export default function register(c: WorkspaceKnowledgeContext): void {
-  c.server.tool(
+  const input = {
+    ...c.selectors,
+    action: z.enum([
+      'help',
+      'status',
+      'task_list',
+      'task_rollback',
+      'verify',
+      'verify_apply',
+      'doctor',
+      'backup_create',
+      'backup_list',
+      'backup_verify',
+      'backup_restore_preview',
+      'infra_list',
+      'infra_import',
+      'export_knowledge',
+      'update_check'
+    ]),
+    args: z.record(z.string(), z.unknown()).optional().default({}),
+    confirm_token: z.string().optional(),
+    verbose: z.boolean().optional().default(false)
+  };
+  c.server.registerTool(
     'ctx_maintain',
-    'Read maintenance status and run guarded maintenance actions. Destructive actions require a one-use confirmation token.',
     {
-      ...c.selectors,
-      action: z.enum([
-        'help',
-        'status',
-        'task_list',
-        'task_rollback',
-        'verify',
-        'verify_apply',
-        'doctor',
-        'backup_create',
-        'backup_list',
-        'backup_verify',
-        'backup_restore_preview',
-        'infra_list',
-        'infra_import',
-        'export_knowledge',
-        'update_check'
-      ]),
-      args: z.record(z.string(), z.unknown()).optional().default({}),
-      confirm_token: z.string().optional(),
-      verbose: z.boolean().optional().default(false)
+      description:
+        'Read maintenance status and run guarded maintenance actions. Destructive actions require a one-use confirmation token.',
+      // Keep unrecognized keys so the handler can return a structured invalid_args error.
+      inputSchema: z.looseObject(input)
     },
     async (raw) => {
-      const actionName = raw.action as string;
-      const args = (raw.args ?? {}) as MaintenanceArgs;
-      const verbose = Boolean(raw.verbose);
+      const { verbose, action: actionName } = raw;
       try {
         const action = registry.get(actionName);
+        const extraKeys = Object.keys(raw).filter((key) => !Object.hasOwn(input, key));
+        const locationKey = [...extraKeys, ...Object.keys(raw.args)].find(isOutputLocationKey);
+        if (locationKey)
+          return response(
+            { error: 'invalid_args', message: 'ContextOS agents cannot choose output locations.' },
+            verbose,
+            true
+          );
+        if (extraKeys.length)
+          return response(
+            { error: 'invalid_args', message: `Unknown tool arguments: ${extraKeys.join(', ')}.` },
+            verbose,
+            true
+          );
+        const parsedArgs = action.argsSchema.safeParse(raw.args);
+        if (!parsedArgs.success)
+          return response(
+            {
+              error: 'invalid_args',
+              message: parsedArgs.error.issues
+                .map((issue) => `${['args', ...issue.path].join('.')}: ${issue.message}`)
+                .join(' ')
+            },
+            verbose,
+            true
+          );
+        const args = parsedArgs.data;
         if (isMaintenanceActionUnavailable(action))
           throw new MaintenanceActionNotAvailableError(action.name);
         const scope = c.scopeFor(raw as Record<string, unknown>);

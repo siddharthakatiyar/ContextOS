@@ -4,6 +4,7 @@ import {
   type VerificationReport
 } from '../../verify/index.js';
 import type { MaintenanceAction, MaintenanceContext } from '../types.js';
+import { maintenanceArgs, limitArg } from '../args.js';
 import {
   evidenceOutcomes,
   knowledgeScope,
@@ -38,6 +39,7 @@ function output(
 const verifyApply: MaintenanceAction = {
   name: 'verify_apply',
   kind: 'destructive',
+  argsSchema: maintenanceArgs({ limit: limitArg }),
   summary: 'Preview and confirm evidence verification changes.',
   async preview(ctx, args) {
     const limit = resultLimit(ctx, args);

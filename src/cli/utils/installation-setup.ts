@@ -33,6 +33,7 @@ export interface InstallationSetupOptions {
   cwd?: string;
   index?: boolean;
   log?: (message: string) => void;
+  preserveActiveClients?: boolean;
 }
 
 /** Discover only prior registrations and legacy state; never crawl the user's home. */
@@ -161,13 +162,14 @@ export async function stopInstallationDaemon(
   pidFile: string,
   token: string,
   restartCurrentVersion: boolean,
-  adapters = daemonAdapters
-): Promise<void> {
+  adapters = daemonAdapters,
+  preserveActiveClients = false
+): Promise<boolean> {
   assertNoSymlinkInPath(pidFile);
-  if (!fs.existsSync(pidFile)) return;
+  if (!fs.existsSync(pidFile)) return true;
   const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
   if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error(`Invalid daemon PID: ${pidFile}`);
-  if (!adapters.alive(pid)) return;
+  if (!adapters.alive(pid)) return true;
   if (!adapters.verified(pid))
     throw new Error(`Cannot verify ContextOS daemon PID ${pid}; stop it manually before retrying.`);
   const version = await adapters.request(projectDir, 'get-version', token, undefined, 3000);
@@ -175,7 +177,7 @@ export async function stopInstallationDaemon(
     throw new Error(
       `Cannot verify daemon control for PID ${pid}; stop it manually before retrying.`
     );
-  if (!restartCurrentVersion && version.version === getPackageVersion()) return;
+  if (!restartCurrentVersion && version.version === getPackageVersion()) return true;
   const response = await adapters.request(
     projectDir,
     'prepare-upgrade',
@@ -188,6 +190,7 @@ export async function stopInstallationDaemon(
   if (!response.ok) {
     if (!/active MCP|MCP connections|MCP clients/i.test(response.error ?? ''))
       throw new Error(`Daemon ${pid} could not drain: ${response.error ?? 'unknown error'}`);
+    if (preserveActiveClients) return false;
     if (Number(fs.readFileSync(pidFile, 'utf8').trim()) !== pid || !adapters.verified(pid))
       throw new Error(`Daemon identity changed for PID ${pid}; retry setup.`);
     adapters.terminate(pid);
@@ -198,6 +201,7 @@ export async function stopInstallationDaemon(
     throw new Error(
       `Daemon ${pid} is still draining; retry after indexing finishes. No forced termination was attempted.`
     );
+  return true;
 }
 
 /** Run after a global install, or once on first use of a legacy project. */
@@ -230,17 +234,35 @@ export async function upgradeExistingProjects(
     const remaining = roots.filter((root) => !completed.has(root));
     if (!remaining.length) return result;
     log('Updating existing projects; legacy indexes and user-written instructions are retained.');
-    await stopInstallationDaemon(
+    const sharedStopped = await stopInstallationDaemon(
       path.join(stateHome, 'runtime'),
       path.join(stateHome, 'runtime', 'daemon.pid'),
       token,
       // Older owners read their version from disk after npm replaces the package.
       // Before any checkout completes this setup revision, restart that verified
       // owner even when it now reports the newly installed manifest's version.
-      completed.size === 0
+      completed.size === 0,
+      daemonAdapters,
+      options.preserveActiveClients
     );
-    for (const root of roots)
-      await stopInstallationDaemon(root, path.join(root, '.contextos', 'daemon.pid'), token, true);
+    if (!sharedStopped) {
+      log('Project setup is deferred while ContextOS clients are connected.');
+      return result;
+    }
+    for (const root of roots) {
+      const stopped = await stopInstallationDaemon(
+        root,
+        path.join(root, '.contextos', 'daemon.pid'),
+        token,
+        true,
+        daemonAdapters,
+        options.preserveActiveClients
+      );
+      if (!stopped) {
+        log('Project setup is deferred while ContextOS clients are connected.');
+        return result;
+      }
+    }
     const registry = new WorkspaceRegistry();
     const runtime = new WorkspaceRuntime(registry);
     try {

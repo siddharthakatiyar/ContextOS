@@ -24,6 +24,11 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 - Refresh managed agent instructions to start maintenance with `ctx_maintain` status and obtain user approval for destructive previews.
 
+### Fixed
+
+- Replace an idle, verified daemon when an MCP client connects with a different CLI version. Preserve active client sessions and return restart instructions when the running daemon lacks a requested tool.
+- Reject unknown or destination arguments to `ctx_maintain` with `invalid_args`.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

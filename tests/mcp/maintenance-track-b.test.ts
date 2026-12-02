@@ -179,9 +179,17 @@ it('diagnoses, verifies, confirms changed knowledge and manages backups over com
     );
 
     const outside = path.join(fixture.root, 'ignored-output');
-    const created = await call('backup_create', {
-      args: { ...args, indexes: false, out: outside }
+    expect(
+      await call('backup_create', { args: { ...args, indexes: false, out: outside } })
+    ).toMatchObject({
+      isError: true,
+      structuredContent: {
+        error: 'invalid_args',
+        message: expect.stringContaining('agents cannot choose output locations')
+      }
     });
+    expect((await call('backup_list')).structuredContent).toMatchObject({ total: 0 });
+    const created = await call('backup_create', { args: { ...args, indexes: false } });
     expect(created.isError).not.toBe(true);
     const backup = created.structuredContent as { id: string; path: string };
     expect(backup).toMatchObject({

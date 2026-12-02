@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   ConfirmationTokenService,
   digestRecordIds,
@@ -11,6 +13,7 @@ import {
 } from '../../src/core/maintenance/token.js';
 import { maintenanceMutationPolicy } from '../../src/core/maintenance/policy.js';
 import { workspaceToolCatalog } from '../../src/mcp/tool-catalog.js';
+import { registerWorkspaceTools } from '../../src/mcp/workspace-tools.js';
 import { createFixtureGroup } from '../helpers/create-fixture-group.js';
 import { GraphStore } from '../../src/core/knowledge/graph-store.js';
 import { KnowledgeStore } from '../../src/core/memory/knowledge-store.js';
@@ -105,6 +108,87 @@ it('lists all maintenance actions in the generated tool catalog', async () => {
       'update_check'
     ]
   });
+});
+
+it('validates documented arguments and rejects unknown and destination keys for every action', async () => {
+  const fixture = await createFixtureGroup();
+  const server = new McpServer({ name: 'maintenance-args', version: '1' });
+  const client = new Client({ name: 'maintenance-test', version: '1' });
+  const source = fixture.sources[0];
+  vi.stubEnv('CONTEXTOS_MAINTENANCE_READONLY', '0');
+  try {
+    registerWorkspaceTools(server, fixture.runtime, {
+      cwd: source.rootPath,
+      workspace: fixture.group.name
+    });
+    const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const actions = {
+      help: {},
+      status: {},
+      task_list: { limit: 1, offset: 0 },
+      task_rollback: { task_id: 'test-task' },
+      verify: { limit: 1 },
+      verify_apply: { limit: 1 },
+      doctor: { client: 'codex', noninteractive: true },
+      backup_create: { indexes: false },
+      backup_list: { limit: 1 },
+      backup_verify: { id: 'latest', limit: 1 },
+      backup_restore_preview: { id: 'latest', limit: 1 },
+      infra_list: { limit: 1, offset: 0 },
+      infra_import: {},
+      export_knowledge: {},
+      update_check: { check_registry: false }
+    };
+    const call = (action: string, args: Record<string, unknown>, extra = {}) =>
+      client.callTool({
+        name: 'ctx_maintain',
+        arguments: { action, repo: source.repoId, verbose: true, args, ...extra }
+      });
+    for (const [action, specificArgs] of Object.entries(actions)) {
+      const args = {
+        author: 'test-author',
+        task_id: 'test-task',
+        model: 'test-model',
+        ...specificArgs
+      };
+      expect(await call(action, { ...args, typo: true }), action).toMatchObject({
+        isError: true,
+        structuredContent: { error: 'invalid_args', message: expect.stringContaining('typo') }
+      });
+      for (const key of ['out', 'path', 'file', 'dir', 'output', 'destination']) {
+        expect(await call(action, { ...args, [key]: '../outside' }), action).toMatchObject({
+          isError: true,
+          structuredContent: {
+            error: 'invalid_args',
+            message: expect.stringContaining('agents cannot choose output locations')
+          }
+        });
+      }
+      const result = await call(action, args);
+      expect(result.isError, `${action} ${JSON.stringify(result.structuredContent)}`).not.toBe(
+        true
+      );
+    }
+    expect(await call('export_knowledge', {}, { outputPath: '../outside' })).toMatchObject({
+      isError: true,
+      structuredContent: {
+        error: 'invalid_args',
+        message: expect.stringContaining('agents cannot choose output locations')
+      }
+    });
+    expect(await call('task_rollback', { task_id: 'test-task', include_user: true })).toMatchObject(
+      {
+        isError: true,
+        structuredContent: { error: 'invalid_args' }
+      }
+    );
+  } finally {
+    await client.close();
+    await server.close();
+    await fixture.cleanup();
+  }
 });
 
 it('confirms task rollback through the compiled MCP server and preserves user decisions', async () => {

@@ -1,5 +1,6 @@
 import { verifyKnowledge } from '../../verify/index.js';
 import type { MaintenanceAction } from '../types.js';
+import { maintenanceArgs, limitArg } from '../args.js';
 import {
   evidenceOutcomes,
   knowledgeScope,
@@ -11,6 +12,7 @@ import {
 const verify: MaintenanceAction = {
   name: 'verify',
   kind: 'read',
+  argsSchema: maintenanceArgs({ limit: limitArg }),
   summary: 'Check evidence for saved knowledge in selected views.',
   async run(ctx, args) {
     const limit = resultLimit(ctx, args);

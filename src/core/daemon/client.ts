@@ -6,7 +6,10 @@ import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { getErrorCode, getErrorMessage } from '../../utils/errors.js';
 import { canonicalDirectory, getDaemonSocketPath } from '../../utils/secure-state.js';
-import { waitForUpgradeToFinish } from '../updater/upgrade-lock.js';
+import { createUpgradeLock, waitForUpgradeToFinish } from '../updater/upgrade-lock.js';
+import { getPackageVersion } from '../../utils/version.js';
+import { verifiedDaemonProcess } from '../../cli/utils/daemon-process.js';
+import { readDaemonStatus, requestDaemonControl, terminateVerifiedDaemon } from './control.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -97,6 +100,52 @@ export function computeBackoffMs(attempt: number): number {
 const MAX_RECONNECT_ATTEMPTS = 10;
 const HEALTHY_CONNECTION_MS = 30_000;
 
+/** Probe before attaching our own MCP session. 1.3.0 status lacks a client count. */
+async function replaceIdleMismatchedDaemon(socketPath: string, group: string): Promise<void> {
+  try {
+    const status = await readDaemonStatus(socketPath, group);
+    const version = getPackageVersion();
+    if (
+      version === 'unknown' ||
+      status.version === 'unknown' ||
+      status.version === version ||
+      status.clientCount
+    )
+      return;
+
+    const lock = createUpgradeLock();
+    try {
+      const current = await readDaemonStatus(socketPath, group);
+      if (
+        current.pid !== status.pid ||
+        current.version !== status.version ||
+        current.clientCount ||
+        !verifiedDaemonProcess(current.pid)
+      )
+        return;
+      // The daemon checks for active sessions and stops admitting new ones in
+      // the same turn. A zero count (or an older status reply) alone is insufficient.
+      const prepared = (await requestDaemonControl(
+        socketPath,
+        {
+          action: 'prepare-upgrade',
+          token: lock.token,
+          expectedVersion: current.version,
+          expectedPid: current.pid
+        },
+        1000
+      )) as { ok: boolean; version?: string } | null;
+      if (prepared?.ok === true && prepared.version === current.version)
+        await terminateVerifiedDaemon(current.pid);
+    } finally {
+      lock.release();
+    }
+  } catch {
+    // Older, busy or unverifiable daemons can still serve compatible calls.
+    // The proxy uses the version of the actual MCP session to explain missing tools.
+  }
+}
+
 /** Retry state shared by successive socket generations. */
 export class ReconnectBackoff {
   private attempts = 0;
@@ -144,6 +193,10 @@ export async function runDaemonClient(
   });
 
   const connectWithRetry = async (): Promise<net.Socket> => {
+    if (workspace) {
+      await replaceIdleMismatchedDaemon(socketPath, workspace.name);
+      await waitForUpgradeToFinish();
+    }
     try {
       return await connectToDaemon(socketPath);
     } catch {

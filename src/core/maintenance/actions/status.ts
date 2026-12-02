@@ -5,6 +5,7 @@ import { listBackups } from '../../backup/index.js';
 import { getPackageVersion } from '../../../utils/version.js';
 import { maintenanceMutationPolicy } from '../policy.js';
 import type { MaintenanceAction } from '../types.js';
+import { maintenanceArgs } from '../args.js';
 import {
   evidenceOutcomes,
   knowledgeScope,
@@ -15,6 +16,7 @@ import {
 const status: MaintenanceAction = {
   name: 'status',
   kind: 'read',
+  argsSchema: maintenanceArgs(),
   summary: 'Show verification, review, backup, graph and index readiness.',
   async run(ctx) {
     const graphPath = path.join(ctx.home, 'graph.db');

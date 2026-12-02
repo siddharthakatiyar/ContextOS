@@ -132,7 +132,13 @@ it('imports, lists and exports scoped knowledge through the compiled MCP daemon'
     );
 
     await client.connect(transport);
-    expect(await call('update_check', { check_registry: 'true' })).toMatchObject({
+    expect(
+      await client.callTool({
+        name: 'ctx_maintain',
+        arguments: { repo: source.repoId, action: 'update_check', args: { check_registry: 'true' } }
+      })
+    ).toMatchObject({ isError: true, structuredContent: { error: 'invalid_args' } });
+    expect(await call('update_check')).toMatchObject({
       installedVersion: expect.stringMatching(/^\d+\.\d+\.\d+$/),
       daemonActive: true,
       clientsActive: true,
@@ -185,7 +191,20 @@ it('imports, lists and exports scoped knowledge through the compiled MCP daemon'
     ).toMatchObject({ verifiedAt: 1 });
 
     const outside = path.join(fixture.root, 'arbitrary.json');
-    const exported = await call('export_knowledge', { out: outside });
+    expect(
+      await client.callTool({
+        name: 'ctx_maintain',
+        arguments: { repo: source.repoId, action: 'export_knowledge', args: { out: outside } }
+      })
+    ).toMatchObject({
+      isError: true,
+      structuredContent: {
+        error: 'invalid_args',
+        message: expect.stringContaining('agents cannot choose output locations')
+      }
+    });
+    expect(fs.existsSync(path.join(fixture.registry.home, 'exports'))).toBe(false);
+    const exported = await call('export_knowledge');
     const artifact = exported.path as string;
     expect(path.dirname(artifact)).toBe(path.join(fixture.registry.home, 'exports'));
     expect(fs.existsSync(outside)).toBe(false);
