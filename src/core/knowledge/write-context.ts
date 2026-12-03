@@ -61,7 +61,12 @@ export function resolveKnowledgeWriteContext(
   return result;
 }
 
-/** Review policy applies only to MCP agent writes. Explicit metadata still wins over env. */
+/**
+ * Review policy applies only to MCP agent writes. In review mode an agent cannot self-verify:
+ * a requested `verified` status is downgraded to `proposed` (only `stale` is honoured). Outside
+ * review mode an explicit status is respected. `provenance: "user"` records an explicit user
+ * decision and stays verified; the graph store requires evidence for it.
+ */
 export function resolveMcpKnowledgeWriteContext(
   params: KnowledgeWriteContext & { task_id?: string; provenance?: unknown } = {},
   options: {
@@ -84,8 +89,11 @@ export function resolveMcpKnowledgeWriteContext(
       ? params.status === 'stale'
         ? 'stale'
         : 'verified'
-      : (params.status ??
-        (env.CONTEXTOS_REVIEW_MODE === '1' || options.review ? 'proposed' : 'verified'));
+      : env.CONTEXTOS_REVIEW_MODE === '1' || options.review
+        ? params.status === 'stale'
+          ? 'stale'
+          : 'proposed'
+        : (params.status ?? 'verified');
   return context;
 }
 

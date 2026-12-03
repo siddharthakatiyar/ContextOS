@@ -5,7 +5,7 @@ export default function register(c: WorkspaceToolContext): void {
   const { response, failure, server, runtime, sent, cache, viewSchema, chooseView } = c;
   server.tool(
     'reindex_context',
-    'Index a file in the selected repository through its indexing owner.',
+    'Re-index one file after it changed, such as AGENTS.md, CLAUDE.md or documentation, so retrieval reflects the edit. Mutates the index only, never the file. path must be inside the selected project/worktree; layer is repo, workspace, global or session (default repo).',
     {
       path: z.string(),
       ...viewSchema,

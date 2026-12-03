@@ -8,7 +8,7 @@ export default function register(c: WorkspaceToolContext): void {
   const toolName = 'get_status';
   server.tool(
     toolName,
-    'Show selected repository or workspace indexing status.',
+    'Deprecated alias of contextos_status: show indexing status (state, generation, last error) for the selected repository or workspace. Read-only.',
     {
       ...viewSchema,
       group: z.string().optional(),

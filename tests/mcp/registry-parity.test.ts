@@ -5,8 +5,10 @@ import { workspaceToolCatalog } from '../../src/mcp/tool-catalog.js';
 import { workspaceToolRegistry } from '../../src/mcp/tool-registry.js';
 import { loadCommands } from '../../src/cli/command-registry.js';
 
-// Captured from unmodified main/1.2.5 registrations. Hash the serialized full tool
-// definitions as well as comparing ordered names, allowing only new optional write params.
+// Originally captured from unmodified main/1.2.5 registrations; ordered tool names have never
+// changed. Hashes were regenerated for the MCP tool-audit change, which added MCP annotations and
+// rewrote some descriptions. Hash the serialized full tool definitions as well as comparing ordered
+// names, allowing only new optional write params.
 const baseline = JSON.parse(
   fs.readFileSync(new URL('../fixtures/tool-catalog-125.json', import.meta.url), 'utf8')
 );

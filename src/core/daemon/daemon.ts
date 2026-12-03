@@ -6,6 +6,7 @@ import path from 'path';
 import { WorkspaceRegistry } from '../workspace/registry.js';
 import { WorkspaceRuntime } from '../workspace/runtime.js';
 import { registerWorkspaceTools } from '../../mcp/workspace-tools.js';
+import { withToolAnnotations } from '../../mcp/tool-annotations.js';
 import { DB } from '../storage/database.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -473,17 +474,18 @@ export class ContextOSDaemon {
         activeRepoId: this.activeRepoId
       });
     } else {
-      registerGetContextTool(mcpServer, this.dbs);
-      registerIndexFilesTool(mcpServer, this.dbs[0]);
-      registerGetStatusTool(mcpServer, this.dbs[0]);
-      registerUpdateStatusTool(mcpServer);
-      registerGetGraphTools(mcpServer, this.dbs[0]);
-      registerExecuteTool(mcpServer);
-      registerReadFileTool(mcpServer);
-      registerExpandTool(mcpServer, this.dbs);
-      registerListTopicsTool(mcpServer, this.dbs[0]);
-      registerKnowledgeTools(mcpServer, this.dbs);
-      registerFeedbackTools(mcpServer, this.dbs);
+      const tools = withToolAnnotations(mcpServer);
+      registerGetContextTool(tools, this.dbs);
+      registerIndexFilesTool(tools, this.dbs[0]);
+      registerGetStatusTool(tools, this.dbs[0]);
+      registerUpdateStatusTool(tools);
+      registerGetGraphTools(tools, this.dbs[0]);
+      registerExecuteTool(tools);
+      registerReadFileTool(tools);
+      registerExpandTool(tools, this.dbs);
+      registerListTopicsTool(tools, this.dbs[0]);
+      registerKnowledgeTools(tools, this.dbs);
+      registerFeedbackTools(tools, this.dbs);
     }
 
     // Use StdioServerTransport but with the socket stream

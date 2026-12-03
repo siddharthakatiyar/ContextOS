@@ -9,7 +9,7 @@ import type { WorkspaceKnowledgeContext } from '../tools/knowledge.js';
 export default function register(c: WorkspaceKnowledgeContext): void {
   c.server.tool(
     'ctx_review',
-    'Review saved knowledge, including task-private items. Agent mutations require CONTEXTOS_ALLOW_AGENT_REVIEW=1.',
+    'List or show saved knowledge in the selected scope, including task-private items from other tasks (read-only actions: list, show). accept (proposed to verified), reject (deletes) and promote (widen scope to project or group) change shared knowledge and are refused unless the daemon runs with CONTEXTOS_ALLOW_AGENT_REVIEW=1. Mutations need exactly one of ids, task_id or all_proposed (accept only); promote also needs to.',
     {
       ...c.selectors,
       ...c.verbose,

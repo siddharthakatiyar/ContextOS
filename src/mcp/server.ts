@@ -8,6 +8,7 @@ import { registerGetGraphTools } from './tools/get-graph.js';
 import { registerExecuteTool } from './tools/execute.js';
 import { registerListTopicsTool } from './tools/list-topics.js';
 import { registerKnowledgeTools } from './tools/knowledge.js';
+import { withToolAnnotations } from './tool-annotations.js';
 import { registerFeedbackTools } from './tools/feedback.js';
 import { registerReadFileTool } from './tools/read-file.js';
 import { registerExpandTool } from './tools/expand.js';
@@ -30,13 +31,14 @@ export async function startMcpServer(dbs: DB[]) {
 
   const config = loadConfig();
 
-  registerGetContextTool(server, dbs);
-  registerIndexFilesTool(server, dbs[0]);
-  registerGetStatusTool(server, dbs[0]);
-  registerUpdateStatusTool(server);
-  registerExecuteTool(server);
-  registerReadFileTool(server);
-  registerExpandTool(server, dbs);
+  const tools = withToolAnnotations(server);
+  registerGetContextTool(tools, dbs);
+  registerIndexFilesTool(tools, dbs[0]);
+  registerGetStatusTool(tools, dbs[0]);
+  registerUpdateStatusTool(tools);
+  registerExecuteTool(tools);
+  registerReadFileTool(tools);
+  registerExpandTool(tools, dbs);
 
   if (config.legacyTools) {
     const { registerSaveContextTool } = await import('./tools/save-context.js');
@@ -46,17 +48,17 @@ export async function startMcpServer(dbs: DB[]) {
     const { registerLegacyFeedbackTools } = await import('./tools/feedback.js');
     const { registerLegacyGetGraphTools } = await import('./tools/get-graph.js');
 
-    registerSaveContextTool(server, dbs[0]);
-    registerLegacyListTopicsTool(server, dbs[0]);
-    registerLegacyReadTopicTool(server, dbs[0]);
-    registerLegacyKnowledgeTools(server, dbs);
-    registerLegacyFeedbackTools(server, dbs);
-    registerLegacyGetGraphTools(server, dbs[0]);
+    registerSaveContextTool(tools, dbs[0]);
+    registerLegacyListTopicsTool(tools, dbs[0]);
+    registerLegacyReadTopicTool(tools, dbs[0]);
+    registerLegacyKnowledgeTools(tools, dbs);
+    registerLegacyFeedbackTools(tools, dbs);
+    registerLegacyGetGraphTools(tools, dbs[0]);
   } else {
-    registerListTopicsTool(server, dbs[0]);
-    registerKnowledgeTools(server, dbs);
-    registerFeedbackTools(server, dbs);
-    registerGetGraphTools(server, dbs[0]);
+    registerListTopicsTool(tools, dbs[0]);
+    registerKnowledgeTools(tools, dbs);
+    registerFeedbackTools(tools, dbs);
+    registerGetGraphTools(tools, dbs[0]);
   }
 
   const transport = new StdioServerTransport();

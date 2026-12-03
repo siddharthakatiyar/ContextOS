@@ -106,7 +106,7 @@ export default function register(c: WorkspaceKnowledgeContext): void {
     'ctx_maintain',
     {
       description:
-        'Read maintenance status and run guarded maintenance actions. Destructive actions require a one-use confirmation token.',
+        "Run ContextOS maintenance. Start with action=status, or action=help for each action's kind and args. Read-only: status, task_list, verify, doctor, backup_list, backup_verify, backup_restore_preview, infra_list, update_check. Writes: backup_create, export_knowledge, infra_import. Destructive: task_rollback, verify_apply. A destructive call first returns a dry-run preview and a one-use confirmToken; show the preview to the user, get their explicit approval, then repeat the identical call with confirm_token. Never approve on the user's behalf: the token proves the preview is current, not that a person approved it. Output locations cannot be chosen (keys such as path, file, dir, out are rejected). Mutations can be disabled with CONTEXTOS_MAINTENANCE_READONLY=1 or maintenance.allowAgentMutations=false. Action-specific parameters go in args.",
       // Keep unrecognized keys so the handler can return a structured invalid_args error.
       inputSchema: z.looseObject(input)
     },

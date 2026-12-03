@@ -20,7 +20,7 @@ export default function register(c: WorkspaceKnowledgeContext): void {
   } = c;
   server.tool(
     'ctx_remember',
-    'Save useful durable verified facts with explicit provenance. Code facts require indexed evidence and current generations. User provenance is only for an explicit user decision or preference. Defaults to the active view. Session notes remain temporary.',
+    'Save useful durable verified facts with explicit provenance. Code facts require indexed evidence and current generations. User provenance is only for an explicit user decision or preference. Defaults to the active view. Session notes remain temporary. type=forget_fact removes a fact by id; prefer ctx_forget. In review mode agent writes are saved as proposed and need human review.',
     {
       ...knowledgeWriteSchema,
       ...selectors,

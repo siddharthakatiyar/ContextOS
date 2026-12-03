@@ -7,7 +7,7 @@ export default function register(c: WorkspaceKnowledgeContext): void {
     c;
   server.tool(
     'ctx_unlink',
-    'Remove one specific incorrect or obsolete verified connection.',
+    'Permanently remove one saved connection (link) by id when it is incorrect or obsolete. Irreversible; ids come from ctx_links. Does not remove facts (use ctx_forget).',
     { ...knowledgeWriteSchema, ...selectors, ...verbose, id: z.string() },
     wrap((args, graph) => {
       const scope = scopeFor(args);
