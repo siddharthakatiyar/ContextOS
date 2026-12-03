@@ -40,7 +40,7 @@ export const statusCommand = new Command('status')
           console.log(JSON.stringify({ views: statuses, knowledgeFreshness }, null, 2));
         else {
           console.log(
-            `Knowledge freshness: ${knowledgeFreshness.byStatus.stale} stale, ${knowledgeFreshness.byStatus.proposed} proposed; last sweep: ${knowledgeFreshness.lastSweepAt === null ? 'never' : new Date(knowledgeFreshness.lastSweepAt).toISOString()}`
+            `Knowledge freshness for ${views.length} selected view(s) (stored lifecycle): ${knowledgeFreshness.byStatus.stale} stale, ${knowledgeFreshness.byStatus.proposed} proposed; last sweep: ${knowledgeFreshness.lastSweepAt === null ? 'never' : new Date(knowledgeFreshness.lastSweepAt).toISOString()}`
           );
           for (const source of statuses) {
             console.log(

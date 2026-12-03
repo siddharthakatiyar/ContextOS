@@ -1,10 +1,10 @@
 import { Command } from 'commander';
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { requestDaemonControl } from '../../core/daemon/control.js';
 import { compareVersions } from '../../core/updater/index.js';
 import { createUpgradeLock } from '../../core/updater/upgrade-lock.js';
 import {
@@ -739,7 +739,7 @@ function run(
     .trim();
 }
 
-function findPackageRoot(start: string): string {
+export function findPackageRoot(start: string): string {
   let current = path.resolve(start);
   while (true) {
     const manifest = path.join(current, 'package.json');
@@ -857,58 +857,29 @@ function runVersion(packageRoot: string, expectedVersion: string): boolean {
   }
 }
 
-export function requestDaemon(
+export async function requestDaemon(
   projectDir: string,
   action: 'get-version' | 'prepare-upgrade',
   token: string,
   expectedVersion?: string,
   timeoutMs = DAEMON_STOP_TIMEOUT_MS
 ): Promise<{ ok: boolean; version?: string; error?: string }> {
-  return new Promise((resolve) => {
-    let settled = false;
-    let response = '';
-    const sharedDir = path.join(os.homedir(), '.contextos', 'runtime');
-    const socketPath =
-      projectDir === sharedDir && process.platform !== 'win32'
-        ? unixSocketPath(sharedDir, 'daemon.sock')
-        : getDaemonControlSocketPath(projectDir);
-    const socket = net.createConnection(socketPath);
-    const timer = setTimeout(() => {
-      socket.destroy();
-      finish({ ok: false, error: 'daemon control request timed out' });
-    }, timeoutMs);
-    const finish = (result: { ok: boolean; version?: string; error?: string }) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      socket.destroy();
-      resolve(result);
-    };
-    socket.once('connect', () => {
-      socket.write(`${JSON.stringify({ action, token, expectedVersion })}\n`);
-    });
-    socket.on('data', (chunk) => {
-      response += chunk.toString('utf8');
-      const newline = response.indexOf('\n');
-      if (newline < 0) return;
-      try {
-        finish(
-          JSON.parse(response.slice(0, newline)) as {
-            ok: boolean;
-            version?: string;
-            error?: string;
-          }
-        );
-      } catch {
-        finish({ ok: false, error: 'invalid daemon control response' });
-      }
-    });
-    socket.once('error', (error) => finish({ ok: false, error: error.message }));
-    socket.once('close', () => {
-      if (!settled)
-        finish({ ok: false, error: 'daemon closed the control connection without a response' });
-    });
-  });
+  const sharedDir = path.join(os.homedir(), '.contextos', 'runtime');
+  const socketPath =
+    projectDir === sharedDir && process.platform !== 'win32'
+      ? unixSocketPath(sharedDir, 'daemon.sock')
+      : getDaemonControlSocketPath(projectDir);
+  try {
+    const result = (await requestDaemonControl(
+      socketPath,
+      { action, token, expectedVersion },
+      timeoutMs
+    )) as { ok: boolean; version?: string; error?: string } | null;
+    if (typeof result?.ok !== 'boolean') throw new Error('Invalid daemon control response');
+    return result;
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 async function waitForExit(pid: number, timeoutMs: number): Promise<boolean> {
@@ -1276,7 +1247,7 @@ async function upgrade(options: {
 }): Promise<void> {
   if (!options.dryRun && process.platform !== 'linux') {
     if (options.version && !parseStableVersion(options.version))
-      throw new Error('Invalid stable version; use an exact version such as 1.3.0.');
+      throw new Error('Invalid stable version; use an exact version such as 1.3.1.');
     throw new Error(
       `Safe self-upgrade is currently supported on Linux only.\n\nRun this command manually:\n  npm install -g ${PACKAGE_NAME}@${options.version?.trim() ?? 'latest'}\n`
     );

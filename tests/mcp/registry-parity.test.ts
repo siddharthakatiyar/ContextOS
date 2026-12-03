@@ -15,7 +15,7 @@ it.each([false, true])(
   async (legacy) => {
     const catalog = await workspaceToolCatalog(legacy);
     const tools = (JSON.parse(JSON.stringify(catalog.tools)) as typeof catalog.tools).filter(
-      (t) => t.name !== 'ctx_review'
+      (t) => !['ctx_review', 'ctx_maintain'].includes(t.name)
     );
     for (const tool of tools) {
       if (['ctx_links', 'get_context', 'ctx_trace'].includes(tool.name)) {
@@ -50,6 +50,7 @@ it.each([false, true])(
     expect(new Set(workspaceToolRegistry.map((entry) => entry.name)).size).toBe(
       workspaceToolRegistry.length
     );
+    expect(catalog.tools.some((tool) => tool.name === 'ctx_maintain')).toBe(true);
     expect(
       tools.every((tool) => workspaceToolRegistry.some((entry) => entry.name === tool.name))
     ).toBe(true);

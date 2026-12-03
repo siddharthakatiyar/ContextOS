@@ -12,19 +12,25 @@ export function compileRankedContext(
   opts: CompilerOptions
 ): CompiledContext {
   const saved = result.chunks
-    .filter((c) => c.sourceFile === 'memory.fact' && c.sectionTitle?.startsWith('verified '))
+    .filter(
+      (c) =>
+        c.sourceFile === 'memory.fact' &&
+        c.sectionTitle?.startsWith('verified ') &&
+        c.content.trim()
+    )
     .slice(0, 3);
   if (!saved.length) return compile(result, opts);
   const isXml = opts.outputFormat === 'xml';
   const sectionBudget = Math.min(400, Math.floor(opts.maxTokens * 0.6));
   let section = '';
   const included: { id: string; representation: 'body' | 'excerpt' }[] = [];
+  const knowledgeText = new Map<string, string>();
   for (const chunk of saved) {
     const render = (body: string) =>
       isXml
         ? `<knowledge status="verified" repo="${xml(chunk.repoName ?? '')}">${xml(body)}</knowledge>\n`
         : `- **${chunk.repoName ?? 'Knowledge'}**: ${body.replace(/\n/g, ' ')}\n`;
-    let body = chunk.content;
+    let body = chunk.content.trim();
     if (estimateTokens(section + render(body)) > sectionBudget) {
       if (included.length) break;
       const tokens = encode(body);
@@ -39,6 +45,7 @@ export function compileRankedContext(
       body = decode(tokens.slice(0, low)) + '…';
     }
     section += render(body);
+    knowledgeText.set(chunk.id, body);
     included.push({ id: chunk.id, representation: body === chunk.content ? 'body' : 'excerpt' });
   }
   const selected = new Set(included.map((c) => c.id));
@@ -56,6 +63,7 @@ export function compileRankedContext(
       compiled.output = '';
       compiled.tokenCount = 0;
       if (compiled.diagnostics) compiled.diagnostics.includedChunks = [];
+      compiled.knowledgeText?.clear();
     }
     return compiled;
   };
@@ -82,5 +90,10 @@ export function compileRankedContext(
     raw.diagnostics.configuredMaxTokens = opts.maxTokens;
     raw.diagnostics.effectiveMaxTokens = opts.maxTokens;
   }
-  return { ...raw, output, tokenCount: estimateTokens(output) };
+  return {
+    ...raw,
+    output,
+    tokenCount: estimateTokens(output),
+    knowledgeText: new Map([...knowledgeText, ...(raw.knowledgeText ?? [])])
+  };
 }

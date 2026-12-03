@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 import { createFixtureGroup } from '../helpers/create-fixture-group.js';
 import {
   backupManifestSchema,
@@ -65,6 +66,9 @@ describe('online backup', () => {
         .every((d) => d.schemaVersion === 8)
     ).toBe(true);
     expect(verifyBackup(result.directory).ok).toBe(true);
+    expect(fs.readdirSync(result.directory).sort()).toEqual(
+      ['manifest.json', ...result.manifest.databases.map((entry) => entry.file)].sort()
+    );
     expect(listBackups(home).map((b) => b.directory)).toContain(result.directory);
     if (process.platform !== 'win32')
       expect(fs.statSync(path.join(result.directory, 'db-0.sqlite')).mode & 0o777).toBe(0o600);
@@ -117,6 +121,7 @@ describe('online backup', () => {
         max: number;
       };
       saved.close();
+      expect(fs.readdirSync(backup.directory).some((file) => /-(wal|shm)$/.test(file))).toBe(false);
       expect(rows.n).toBeGreaterThanOrEqual(start);
       expect(rows.max).toBe(rows.n);
       const live = new Database(file, { readonly: true });
@@ -127,6 +132,40 @@ describe('online backup', () => {
     } finally {
       child.kill();
       await once(child, 'exit');
+    }
+  });
+  it('reuses an identical online snapshot and takes a new one after a write', async () => {
+    const options = { home, indexes: false, reuseIdentical: true };
+    const [first, retry] = await Promise.all([createBackup(options), createBackup(options)]);
+    expect(first.directory).toBe(retry.directory);
+    expect(listBackups(home)).toHaveLength(1);
+    const live = new Database(path.join(home, 'graph.db'));
+    live.prepare("UPDATE saved SET value='changed'").run();
+    live.close();
+    const next = await createBackup(options);
+    expect(next.directory).not.toBe(first.directory);
+    expect(listBackups(home)).toHaveLength(2);
+  });
+  it('reads legacy WAL-mode snapshots without creating or trusting sidecars', async () => {
+    const backup = await createBackup({ home, indexes: false });
+    const entry = backup.manifest.databases.find((database) => database.kind === 'knowledge')!;
+    const snapshot = path.join(backup.directory, entry.file);
+    const legacy = new Database(snapshot);
+    legacy.pragma('journal_mode = WAL');
+    legacy.pragma('wal_autocheckpoint = 0');
+    entry.sha256 = createHash('sha256').update(fs.readFileSync(snapshot)).digest('hex');
+    fs.writeFileSync(path.join(backup.directory, 'manifest.json'), JSON.stringify(backup.manifest));
+    expect(verifyBackup(backup.directory).ok).toBe(true);
+    expect(fs.existsSync(snapshot + '-wal')).toBe(false);
+    legacy.prepare("UPDATE saved SET value='unchecked sidecar'").run();
+    expect(verifyBackup(backup.directory).ok).toBe(true);
+    await closeStores();
+    try {
+      await restoreBackup(backup.directory, { home, only: 'knowledge' });
+      expect(value(path.join(home, 'graph.db'))).toBe('original');
+      expect(fs.existsSync(snapshot + '-wal')).toBe(true);
+    } finally {
+      legacy.close();
     }
   });
   it('detects checksum changes, SQLite corruption, missing files and refuses restore', async () => {

@@ -212,8 +212,16 @@ export class WorkspaceRegistry {
         .prepare('INSERT OR REPLACE INTO registry_metadata VALUES (?,?)')
         .run(`discovery:${id}`, fingerprint);
   }
-  constructor(home = getContextOSHome()) {
+  constructor(home = getContextOSHome(), options: { readonly?: boolean } = {}) {
     this.home = home;
+    if (options.readonly) {
+      this.db = new Database(assertNoSymlinkInPath(path.join(home, 'registry.db')), {
+        readonly: true,
+        fileMustExist: true
+      });
+      this.deferReconciliation = true;
+      return;
+    }
     const file = preparePrivateStateFile(path.join(home, 'registry.db'));
     this.db = new Database(file);
     tightenPrivateStateFile(file);

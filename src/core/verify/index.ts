@@ -1,4 +1,5 @@
-import { openGraphDatabase } from '../knowledge/graph-database.js';
+import { createHash } from 'node:crypto';
+import { openExistingGraphDatabase, openGraphDatabase } from '../knowledge/graph-database.js';
 import Database from 'better-sqlite3';
 import { verificationInterval } from './scheduler.js';
 import fs from 'node:fs';
@@ -31,6 +32,7 @@ export interface VerificationItem {
   kind: 'fact' | 'link' | 'legacy-fact';
   outcome: VerificationOutcome;
   status: KnowledgeStatus;
+  storedStatus: KnowledgeStatus;
   reason?: StaleReason;
   refs?: { from: string; to: string }[];
   applied: boolean;
@@ -44,6 +46,8 @@ export interface VerificationReport {
 export interface VerifyOptions {
   scope?: VerifyScope;
   dryRun?: boolean;
+  /** Restrict a subsystem's refresh to graph records it owns. */
+  graphAuthor?: string;
   limit?: number;
   /** Only records updated or last verified at/after this epoch millisecond. */
   since?: number;
@@ -56,19 +60,37 @@ interface Row {
   stale_reason: string | null;
 }
 type RecordData = VerifiedFact | VerifiedLink;
+type GraphTable = 'verified_facts' | 'verified_links';
+
+interface VerificationChange {
+  table: GraphTable;
+  row: Row;
+  updated: RecordData;
+  item: VerificationItem;
+}
+
+export interface VerificationPlan {
+  affectedRecordIds: string[];
+  stateDigest: string;
+}
+
+export class VerificationStateChangedError extends Error {
+  constructor() {
+    super('Verification writes changed after preview.');
+  }
+}
 
 /** Own only short-lived read handles; never acquire, steal or wait on an indexing lease. */
 class VerificationSession {
   readonly registry: WorkspaceRegistry;
-  readonly graph: GraphStore;
+  private graph?: GraphStore;
   readonly home: string;
   readonly viewIds?: string[];
   private indexes = new Map<string, Database.Database>();
   constructor(scope: VerifyScope = {}) {
     const config = typeof scope === 'string' ? {} : scope;
     this.home = config.home ?? getContextOSHome();
-    this.registry = new WorkspaceRegistry(this.home);
-    this.registry.deferReconciliation = true;
+    this.registry = new WorkspaceRegistry(this.home, { readonly: true });
     try {
       this.viewIds =
         typeof scope === 'string'
@@ -85,7 +107,6 @@ class VerificationSession {
               : config.cwd
                 ? [this.registry.resolve(config.cwd).repoId]
                 : undefined));
-      this.graph = new GraphStore({ home: this.home, resolve: (id) => this.resolve(id) });
     } catch (error) {
       this.registry.close();
       throw error;
@@ -142,6 +163,11 @@ class VerificationSession {
           : undefined;
     if (!ref) return { reason: old || candidates.length > 1 ? 'content changed' : 'chunk removed' };
     try {
+      this.graph ??= new GraphStore({
+        home: this.home,
+        readonly: true,
+        resolve: (id) => this.resolve(id)
+      });
       const current = this.graph.captureEvidence(ref, source.generation);
       if (current.file !== e.file || current.chunkHash !== e.chunkHash)
         return { reason: 'content changed' };
@@ -155,7 +181,7 @@ class VerificationSession {
     }
   }
   close() {
-    this.graph.close();
+    this.graph?.close();
     for (const db of this.indexes.values()) db.close();
     this.registry.close();
   }
@@ -175,25 +201,112 @@ function emptyReport(dryRun: boolean): VerificationReport {
  * Proposed claims retain proposed status: source freshness is not a review decision.
  */
 export async function verifyKnowledge(options: VerifyOptions = {}): Promise<VerificationReport> {
+  return (await sweep(options, false)).report;
+}
+
+/** Use the ordinary verifier to plan or atomically apply the exact confirmed changes. */
+export function verifyKnowledgeWithPlan(
+  options: Omit<VerifyOptions, 'dryRun'>,
+  expected?: VerificationPlan
+) {
+  return sweep({ ...options, dryRun: !expected }, true, expected);
+}
+
+function buildPlan(changes: VerificationChange[]): VerificationPlan {
+  const hash = createHash('sha256');
+  const affectedRecordIds = changes.map(({ table, row, updated }) => {
+    const id = `${table}:${row.id}`;
+    // The timestamp of a successful recheck is chosen at execution time.
+    hash.update(JSON.stringify([id, row, { ...updated, verifiedAt: null }]));
+    return id;
+  });
+  return { affectedRecordIds, stateDigest: hash.digest('hex') };
+}
+
+function applyChange(db: Database.Database, { table, row, updated, item }: VerificationChange) {
+  const identity = 'source' in updated ? linkIdentity(updated) : undefined;
+  if (
+    identity &&
+    db.prepare(`SELECT id FROM ${table} WHERE identity=? AND id<>?`).get(identity, row.id)
+  )
+    return false;
+  const change = db
+    .prepare(
+      `UPDATE ${table} SET identity=COALESCE(?,identity),payload=?,status=?,verified_at=?,stale_reason=? WHERE id=? AND payload=? AND status=? AND verified_at IS ? AND stale_reason IS ?`
+    )
+    .run(
+      identity ?? null,
+      JSON.stringify(updated),
+      updated.status,
+      updated.verifiedAt,
+      updated.staleReason,
+      row.id,
+      row.payload,
+      row.status,
+      row.verified_at,
+      row.stale_reason
+    );
+  if (!change.changes) return false;
+  db.prepare("UPDATE graph_metadata SET value=value+1 WHERE key='revision'").run();
+  item.applied = true;
+  return true;
+}
+
+async function sweep(
+  options: VerifyOptions,
+  planned: boolean,
+  expected?: VerificationPlan
+): Promise<{
+  report: VerificationReport;
+  plan: VerificationPlan;
+  affectedItems: VerificationItem[];
+}> {
   const { dryRun = false, limit = Number.MAX_SAFE_INTEGER, since } = options;
   if (!Number.isSafeInteger(limit) || limit < 0)
     throw new Error('limit must be a non-negative integer');
   if (since !== undefined && (!Number.isSafeInteger(since) || since < 0))
     throw new Error('since must be an epoch millisecond timestamp');
   const report = emptyReport(dryRun);
+  const home =
+    typeof options.scope === 'object'
+      ? (options.scope.home ?? getContextOSHome())
+      : getContextOSHome();
+  const file = path.join(home, 'graph.db');
+  if (!fs.existsSync(path.join(home, 'registry.db'))) {
+    if (expected && expected.stateDigest !== buildPlan([]).stateDigest)
+      throw new VerificationStateChangedError();
+    return { report, plan: buildPlan([]), affectedItems: [] };
+  }
   const session = new VerificationSession(options.scope);
-  const db = openGraphDatabase(path.join(session.home, 'graph.db'));
-  db.pragma('busy_timeout = 0');
+  let db: Database.Database | undefined;
+  const changes: VerificationChange[] = [];
+  const plannedLinkIdentities = new Set<string>();
   const add = (item: VerificationItem) => {
     report.items.push(item);
     report.counts[item.outcome]++;
     report.checked++;
   };
   try {
+    const connection =
+      dryRun || expected
+        ? fs.existsSync(file)
+          ? openExistingGraphDatabase(file, dryRun)
+          : undefined
+        : openGraphDatabase(file);
+    db = connection;
+    connection?.pragma('busy_timeout = 0');
+    const revisionQuery = expected
+      ? connection?.prepare("SELECT value FROM graph_metadata WHERE key='revision'").pluck()
+      : undefined;
+    const revision = revisionQuery?.get();
     for (const table of ['verified_facts', 'verified_links'] as const) {
-      const rows = db
-        .prepare(`SELECT id,payload,status,verified_at,stale_reason FROM ${table} ORDER BY id`)
-        .all() as Row[];
+      if (!connection) break;
+      const rows = connection
+        .prepare(
+          `SELECT id,payload,status,verified_at,stale_reason FROM ${table}
+           WHERE @author IS NULL OR author=@author ORDER BY id`
+        )
+        .all({ author: options.graphAuthor ?? null }) as Row[];
       for (const row of rows) {
         if (report.checked >= limit) break;
         const record = JSON.parse(row.payload) as RecordData;
@@ -207,6 +320,7 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
           kind: table === 'verified_facts' ? 'fact' : 'link',
           outcome: 'unverifiable',
           status: row.status,
+          storedStatus: row.status,
           applied: false
         };
         if (!record.evidence.length) {
@@ -270,7 +384,7 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
         item.status = target;
         if (moved)
           item.refs = evidence.map((e, i) => ({ from: record.evidence[i].ref, to: e.ref }));
-        if (!dryRun) {
+        if (!dryRun || planned) {
           const now = Date.now();
           const updated: RecordData = {
             ...record,
@@ -286,48 +400,40 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
               updated.target = refs.get(updated.target) ?? updated.target;
             }
           }
-          db.transaction(() => {
+          const change = { table, row, updated, item };
+          if (planned) {
             const identity = 'source' in updated ? linkIdentity(updated) : undefined;
             if (
               identity &&
-              db.prepare(`SELECT id FROM ${table} WHERE identity=? AND id<>?`).get(identity, row.id)
+              (plannedLinkIdentities.has(identity) ||
+                connection
+                  .prepare(`SELECT id FROM ${table} WHERE identity=? AND id<>?`)
+                  .get(identity, row.id))
             ) {
               item.outcome = 'deferred';
               item.status = row.status;
-              return;
+            } else if (
+              (target === 'verified' && !reason) ||
+              JSON.stringify(updated) !== row.payload ||
+              updated.status !== row.status ||
+              updated.staleReason !== row.stale_reason
+            ) {
+              changes.push(change);
+              if (identity) plannedLinkIdentities.add(identity);
             }
+          } else if (!connection.transaction(() => applyChange(connection, change))()) {
             // Fence another verifier or agent replacing the claim while this pass yields.
-            const change = db
-              .prepare(
-                `UPDATE ${table} SET identity=COALESCE(?,identity),payload=?,status=?,verified_at=?,stale_reason=? WHERE id=? AND payload=? AND status=? AND verified_at IS ? AND stale_reason IS ?`
-              )
-              .run(
-                identity ?? null,
-                JSON.stringify(updated),
-                target,
-                updated.verifiedAt,
-                reason ?? null,
-                row.id,
-                row.payload,
-                row.status,
-                row.verified_at,
-                row.stale_reason
-              );
-            if (change.changes) {
-              db.prepare("UPDATE graph_metadata SET value=value+1 WHERE key='revision'").run();
-              item.applied = true;
-            } else {
-              item.outcome = 'deferred';
-              item.status = row.status;
-            }
-          })();
+            item.outcome = 'deferred';
+            item.status = row.status;
+          }
         }
         add(item);
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (!expected) await new Promise<void>((resolve) => setImmediate(resolve));
       }
     }
     // Legacy facts have no source-evidence fields in the current schema.
-    for (const source of session.registry.listAll()) {
+    const legacySources = options.graphAuthor === undefined ? session.registry.listAll() : [];
+    for (const source of legacySources) {
       if (session.viewIds && !session.viewIds.includes(source.repoId)) continue;
       if (report.checked >= limit) break;
       try {
@@ -349,6 +455,7 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
             kind: 'legacy-fact',
             outcome: 'unverifiable',
             status: row.status,
+            storedStatus: row.status,
             applied: false
           });
         }
@@ -356,20 +463,42 @@ export async function verifyKnowledge(options: VerifyOptions = {}): Promise<Veri
         /* Missing views cannot expose legacy records. */
       }
     }
-    // Only complete, mutating passes establish sweep coverage. Dry runs and
-    // bounded/incremental API checks must not hide overdue daemon sweeps.
-    if (!dryRun && options.limit === undefined && since === undefined) {
+    const plan = buildPlan(changes);
+    const saveCoverage = () => {
+      if (
+        !connection ||
+        dryRun ||
+        options.graphAuthor !== undefined ||
+        options.limit !== undefined ||
+        since !== undefined
+      )
+        return;
       const now = Date.now();
       const ids = session.viewIds ?? session.registry.listAll().map((s) => s.repoId);
-      db.transaction(() => {
-        const save = db.prepare('INSERT OR REPLACE INTO graph_metadata(key,value) VALUES (?,?)');
-        for (const id of ids) save.run(`verification.lastSweep.view:${id}`, String(now));
-        if (!session.viewIds) save.run('verification.lastSweep.all', String(now));
-      })();
+      const save = connection.prepare(
+        'INSERT OR REPLACE INTO graph_metadata(key,value) VALUES (?,?)'
+      );
+      for (const id of ids) save.run(`verification.lastSweep.view:${id}`, String(now));
+      if (!session.viewIds) save.run('verification.lastSweep.all', String(now));
+    };
+    if (expected && plan.stateDigest !== expected.stateDigest)
+      throw new VerificationStateChangedError();
+    if (expected) {
+      connection
+        ?.transaction(() => {
+          if (revisionQuery?.get() !== revision) throw new VerificationStateChangedError();
+          for (const change of changes) {
+            if (!applyChange(connection, change)) throw new VerificationStateChangedError();
+          }
+          saveCoverage();
+        })
+        .immediate();
+    } else if (!dryRun) {
+      connection?.transaction(saveCoverage)();
     }
-    return report;
+    return { report, plan, affectedItems: changes.map(({ item }) => item) };
   } finally {
-    db.close();
+    db?.close();
     session.close();
   }
 }
@@ -385,6 +514,7 @@ export interface ScopedFreshnessCounts extends FreshnessCounts {
   lastSweepAt: number | null;
 }
 export interface StalenessSummary extends FreshnessCounts {
+  needsReview: number;
   lastSweepAt: number | null;
   intervalMs: number;
   sweepOverdue: boolean;
@@ -402,13 +532,15 @@ function emptyCounts(): FreshnessCounts {
 /** Stored lifecycle counts only; does not trigger evidence validation or pruning. */
 export function getStalenessSummary(scope?: VerifyScope): StalenessSummary {
   const session = new VerificationSession(scope);
-  const db = openGraphDatabase(path.join(session.home, 'graph.db'), true);
+  const file = path.join(session.home, 'graph.db');
+  let db: Database.Database | undefined;
   const sources = session.registry
     .listAll()
     .filter((s) => !session.viewIds || session.viewIds.includes(s.repoId));
   const intervalMs = verificationInterval();
   const summary: StalenessSummary = {
     ...emptyCounts(),
+    needsReview: 0,
     lastSweepAt: null,
     intervalMs,
     sweepOverdue: false,
@@ -442,6 +574,7 @@ export function getStalenessSummary(scope?: VerifyScope): StalenessSummary {
     ids: string[]
   ) => {
     oldestKnowledgeAt = Math.min(oldestKnowledgeAt ?? created, created);
+    if (reason?.startsWith('needs review: ')) summary.needsReview++;
     addCount(summary, status, reason, created, verified);
     for (const projectId of new Set(
       sources.filter((s) => ids.includes(s.repoId)).map((s) => s.projectId)
@@ -456,10 +589,11 @@ export function getStalenessSummary(scope?: VerifyScope): StalenessSummary {
     }
   };
   try {
+    db = fs.existsSync(file) ? openExistingGraphDatabase(file) : undefined;
     const stamps = new Map(
       sources.map((s) => {
         const row = db
-          .prepare('SELECT value FROM graph_metadata WHERE key=?')
+          ?.prepare('SELECT value FROM graph_metadata WHERE key=?')
           .get(`verification.lastSweep.view:${s.repoId}`) as { value: string } | undefined;
         const value = row ? Number(row.value) : NaN;
         return [s.repoId, Number.isSafeInteger(value) && value >= 0 ? value : null] as const;
@@ -490,7 +624,7 @@ export function getStalenessSummary(scope?: VerifyScope): StalenessSummary {
         };
     }
     for (const table of ['verified_facts', 'verified_links']) {
-      for (const row of db.prepare(`SELECT * FROM ${table}`).all() as Row[]) {
+      for (const row of (db?.prepare(`SELECT * FROM ${table}`).all() ?? []) as Row[]) {
         const record = JSON.parse(row.payload) as RecordData;
         if (session.selected(record))
           add(
@@ -525,7 +659,7 @@ export function getStalenessSummary(scope?: VerifyScope): StalenessSummary {
       intervalMs > 0 && baseline !== null && Date.now() - baseline > 2 * intervalMs;
     return summary;
   } finally {
-    db.close();
+    db?.close();
     session.close();
   }
 }

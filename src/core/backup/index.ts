@@ -86,6 +86,59 @@ function schemaVersion(db: Database.Database, kind: BackupKind): string | number
     )?.value ?? null
   );
 }
+
+function normalizeSnapshot(db: Database.Database): void {
+  // SQLite's online backup includes committed WAL pages, but may preserve the WAL
+  // header. Convert the private destination before hashing so readers need no sidecars.
+  if (db.pragma('journal_mode = DELETE', { simple: true }) !== 'delete')
+    throw new Error('Could not make SQLite snapshot standalone');
+}
+
+function openSnapshot(file: string): { db: Database.Database; close: () => void } {
+  const fd = fs.openSync(file, 'r');
+  const journalFlags = Buffer.alloc(2);
+  try {
+    fs.readSync(fd, journalFlags, 0, 2, 18);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (journalFlags.includes(2)) {
+    // Older manifests hashed only the main file. Read that image in private scratch
+    // space so old or unexpected sidecars cannot change the verified/restored data.
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'contextos-backup-'));
+    const copy = path.join(scratch, 'snapshot.sqlite');
+    let db: Database.Database | undefined;
+    try {
+      fs.copyFileSync(file, copy);
+      fs.chmodSync(copy, 0o600);
+      const snapshot = new Database(copy, { fileMustExist: true });
+      db = snapshot;
+      normalizeSnapshot(snapshot);
+      return {
+        db: snapshot,
+        close: () => {
+          snapshot.close();
+          fs.rmSync(scratch, { recursive: true, force: true });
+        }
+      };
+    } catch (error) {
+      db?.close();
+      fs.rmSync(scratch, { recursive: true, force: true });
+      throw error;
+    }
+  }
+  const db = new Database(file, { readonly: true, fileMustExist: true });
+  return { db, close: () => db.close() };
+}
+
+function snapshotIdentity(manifest: BackupManifest): string {
+  const databases = manifest.databases
+    .map(({ kind, sourcePath, schemaVersion, sha256 }) =>
+      JSON.stringify([kind, sourcePath, schemaVersion, sha256])
+    )
+    .sort();
+  return JSON.stringify([manifest.scope, manifest.indexes, databases]);
+}
 interface Source {
   kind: BackupKind;
   sourcePath: string;
@@ -140,8 +193,9 @@ async function snapshot(
   sources: Source[],
   out: string,
   scope: BackupScope,
-  indexes: boolean
-): Promise<BackupManifest> {
+  indexes: boolean,
+  reuseFromHome?: string
+): Promise<{ directory: string; manifest: BackupManifest }> {
   assertNoSymlinkInPath(out);
   // Never merge into an existing backup or remove somebody else's output on failure.
   // A user-selected parent may be a shared directory such as /tmp. Keep its mode.
@@ -169,33 +223,53 @@ async function snapshot(
         db.close();
       }
       fs.chmodSync(target, 0o600);
-      const saved = new Database(target, { readonly: true });
+      const saved = new Database(target, { fileMustExist: true });
+      let version: ReturnType<typeof schemaVersion>;
       try {
-        manifest.databases.push({
-          ...source,
-          file,
-          schemaVersion: schemaVersion(saved, source.kind),
-          sha256: checksum(target),
-          startedAt,
-          completedAt: stamp()
-        });
+        normalizeSnapshot(saved);
+        version = schemaVersion(saved, source.kind);
       } finally {
         saved.close();
       }
+      manifest.databases.push({
+        ...source,
+        file,
+        schemaVersion: version,
+        sha256: checksum(target),
+        startedAt,
+        completedAt: stamp()
+      });
     }
     manifest.completedAt = stamp();
+    if (reuseFromHome) {
+      const identity = snapshotIdentity(manifest);
+      const existing = listBackups(reuseFromHome).find(
+        (candidate) =>
+          snapshotIdentity(candidate.manifest) === identity && verifyBackup(candidate.directory).ok
+      );
+      if (existing) {
+        fs.rmSync(out, { recursive: true });
+        return existing;
+      }
+    }
     writePrivateStateFile(
       path.join(out, 'manifest.json'),
       JSON.stringify(manifest, null, 2) + '\n'
     );
-    return manifest;
+    return { directory: out, manifest };
   } catch (error) {
     fs.rmSync(out, { recursive: true, force: true });
     throw error;
   }
 }
 export async function createBackup(
-  options: { home?: string; out?: string; scope?: BackupScope; indexes?: boolean } = {}
+  options: {
+    home?: string;
+    out?: string;
+    scope?: BackupScope;
+    indexes?: boolean;
+    reuseIdentical?: boolean;
+  } = {}
 ) {
   const home = path.resolve(options.home ?? backupHome());
   const scope = options.scope ?? { kind: 'all' };
@@ -212,8 +286,13 @@ export async function createBackup(
     }
     out = path.join(fs.realpathSync(parent), ...missing, path.basename(out));
   }
-  const manifest = await snapshot(discoverBackupSources(home, scope, indexes), out, scope, indexes);
-  return { directory: out, manifest };
+  return snapshot(
+    discoverBackupSources(home, scope, indexes),
+    out,
+    scope,
+    indexes,
+    options.reuseIdentical && !options.out ? home : undefined
+  );
 }
 export function verifyBackup(dir: string): {
   ok: boolean;
@@ -223,11 +302,12 @@ export function verifyBackup(dir: string): {
   const manifest = readManifest(dir);
   const errors: string[] = [];
   for (const entry of manifest.databases) {
-    let db: Database.Database | undefined;
+    let snapshot: ReturnType<typeof openSnapshot> | undefined;
     try {
       const file = assertNoSymlinkInPath(path.join(dir, entry.file));
       if (checksum(file) !== entry.sha256) errors.push(`${entry.file}: checksum mismatch`);
-      db = new Database(file, { readonly: true });
+      snapshot = openSnapshot(file);
+      const { db } = snapshot;
       const result = db.pragma('integrity_check', { simple: true });
       if (result !== 'ok') errors.push(`${entry.file}: integrity_check: ${String(result)}`);
       if (schemaVersion(db, entry.kind) !== entry.schemaVersion)
@@ -235,7 +315,7 @@ export function verifyBackup(dir: string): {
     } catch (error) {
       errors.push(`${entry.file}: ${(error as Error).message}`);
     } finally {
-      db?.close();
+      snapshot?.close();
     }
   }
   return { ok: errors.length === 0, errors, manifest };
@@ -357,11 +437,11 @@ export async function restoreBackup(
       ensurePrivateStateDir(path.dirname(entry.sourcePath));
       const temp = `${entry.sourcePath}.restore-${crypto.randomUUID()}`;
       staged.push({ temp, target: entry.sourcePath });
-      const db = new Database(path.join(dir, entry.file), { readonly: true });
+      const snapshot = openSnapshot(path.join(dir, entry.file));
       try {
-        await db.backup(temp);
+        await snapshot.db.backup(temp);
       } finally {
-        db.close();
+        snapshot.close();
       }
       fs.chmodSync(temp, 0o600);
       const fd = fs.openSync(temp, 'r');

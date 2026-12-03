@@ -1,4 +1,8 @@
-import { getStalenessSummary, type StalenessSummary } from '../../core/verify/index.js';
+import {
+  getStalenessSummary,
+  type StalenessSummary,
+  type VerificationScope
+} from '../../core/verify/index.js';
 import { Command, Option } from 'commander';
 import { formatIndexWarning } from '../../core/daemon/index-status.js';
 import Database from 'better-sqlite3';
@@ -927,21 +931,27 @@ function inspectDaemonTools(daemon: DaemonProbeResult | null): DoctorCheck {
 }
 
 /** Knowledge freshness is reported independently of index/daemon health. */
-export function inspectKnowledgeFreshness(root: string, homeDirectory = os.homedir()): DoctorCheck {
-  const home = path.join(homeDirectory, '.contextos');
-  if (!registeredProjectPaths(root, homeDirectory) || !fs.existsSync(path.join(home, 'graph.db')))
+export function inspectKnowledgeFreshness(
+  root: string,
+  homeDirectory = os.homedir(),
+  scope?: VerificationScope
+): DoctorCheck {
+  if (!scope && !registeredProjectPaths(root, homeDirectory))
     return {
       id: 'knowledge-freshness',
       status: 'unknown',
       summary: 'Knowledge freshness: no registered knowledge store; run contextos verify --fix'
     };
   try {
-    const freshness = getStalenessSummary({ home, cwd: root });
-    const warning = freshness.byStatus.stale > 0 || freshness.sweepOverdue;
+    const freshness = getStalenessSummary(
+      scope ?? { home: path.join(homeDirectory, '.contextos'), cwd: root }
+    );
+    const warning =
+      freshness.byStatus.stale > 0 || freshness.needsReview > 0 || freshness.sweepOverdue;
     return {
       id: 'knowledge-freshness',
       status: warning ? 'warn' : 'pass',
-      summary: `Knowledge freshness: ${freshness.byStatus.verified} verified, ${freshness.byStatus.stale} stale, ${freshness.byStatus.proposed} proposed${freshness.sweepOverdue ? '; verification sweep overdue' : ''}${warning ? '; run contextos verify --fix' : ''}`,
+      summary: `Knowledge freshness for ${scope?.viewIds ? 'selected views' : 'the current checkout'} (stored lifecycle): ${freshness.byStatus.verified} verified, ${freshness.byStatus.stale} stale, ${freshness.byStatus.proposed} proposed${freshness.needsReview ? ` (${freshness.needsReview} marked for evidence review)` : ''}${freshness.sweepOverdue ? '; verification sweep overdue' : ''}`,
       details: { ...freshness, recommendedCommand: 'contextos verify --fix' }
     };
   } catch (error) {
@@ -959,6 +969,9 @@ export async function collectDoctorReport(
     homeDirectory?: string;
     client?: DiagnosticClient;
     noninteractive?: boolean;
+    probeSocket?: boolean;
+    verificationScope?: VerificationScope;
+    viewDatabasePath?: string;
   } = {}
 ): Promise<DoctorReport> {
   const root = canonicalDirectory(options.cwd ?? process.cwd());
@@ -976,13 +989,11 @@ export async function collectDoctorReport(
       noninteractive: options.noninteractive
     })
   );
-  checks.push(inspectKnowledgeFreshness(root, homeDirectory));
-  checks.push(inspectIndexDatabase(registered?.rootPath ?? root, registered?.dbPath));
+  checks.push(inspectKnowledgeFreshness(root, homeDirectory, options.verificationScope));
+  const dbPath = options.viewDatabasePath ?? registered?.dbPath;
+  checks.push(inspectIndexDatabase(registered?.rootPath ?? root, dbPath));
   checks.push(
-    inspectIndexStatus(
-      root,
-      registered ? path.join(path.dirname(registered.dbPath), 'status.json') : undefined
-    )
+    inspectIndexStatus(root, dbPath ? path.join(path.dirname(dbPath), 'status.json') : undefined)
   );
 
   const sharedDir = path.join(homeDirectory, '.contextos', 'runtime');
@@ -997,7 +1008,13 @@ export async function collectDoctorReport(
       ? daemonSocketPath(sharedDir, homeDirectory)
       : unixSocketPath(sharedDir, 'daemon.sock', false)
     : daemonSocketPath(root, homeDirectory);
-  if (fs.existsSync(socketPath)) {
+  if (options.probeSocket === false) {
+    checks.push({
+      id: 'daemon-mcp',
+      status: 'unknown',
+      summary: 'The daemon socket probe was skipped for offline diagnostics'
+    });
+  } else if (fs.existsSync(socketPath)) {
     try {
       daemon = await probeDaemon(
         socketPath,
@@ -1074,6 +1091,7 @@ function renderHumanReport(report: DoctorReport): string {
       lines.push(
         `  Oldest unverified: ${freshness.oldestUnverifiedAt === null ? 'none' : date(freshness.oldestUnverifiedAt)}`
       );
+      if (check.status === 'warn') lines.push('  Recheck evidence with contextos verify --fix.');
       if (Object.keys(freshness.byReason).length)
         lines.push(
           `  Reasons: ${Object.entries(freshness.byReason)

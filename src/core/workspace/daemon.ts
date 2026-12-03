@@ -159,6 +159,7 @@ export class WorkspaceDaemon {
           repoIds?: string[];
           token?: string;
           expectedVersion?: string;
+          expectedPid?: number;
         };
         if (setup.action === 'status') {
           const group = this.registry.workspace(setup.workspaceId || this.name);
@@ -168,7 +169,8 @@ export class WorkspaceDaemon {
               ok: true,
               pid: process.pid,
               version: this.version,
-              group: group.name
+              group: group.name,
+              clientCount: this.clients.size
             }) + '\n'
           );
           return;
@@ -182,9 +184,13 @@ export class WorkspaceDaemon {
               ? 'Invalid upgrade token'
               : setup.action === 'prepare-upgrade' && setup.expectedVersion !== version
                 ? 'Daemon version does not match the upgrade CLI'
-                : setup.action === 'prepare-upgrade' && this.clients.size
-                  ? 'Close active MCP clients before upgrading'
-                  : undefined;
+                : setup.action === 'prepare-upgrade' &&
+                    setup.expectedPid !== undefined &&
+                    setup.expectedPid !== process.pid
+                  ? 'Daemon PID changed before shutdown'
+                  : setup.action === 'prepare-upgrade' && this.clients.size
+                    ? 'Close active MCP clients before upgrading'
+                    : undefined;
           if (error) {
             socket.end(JSON.stringify({ ok: false, error }) + '\n');
             return;

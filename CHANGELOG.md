@@ -12,6 +12,23 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 - Stop running the packed-install smoke test on Windows in CI and the release workflow to save Actions minutes; Linux and macOS remain covered.
 
+## [1.3.1] - 2026-12-02
+
+### Added
+
+- Add `ctx_maintain` so agents can inspect status, verify knowledge, diagnose problems, manage backups, import infrastructure, export knowledge and check for updates through MCP.
+- Require a dry run and a single-use confirmation token for task rollback and verification changes. MCP rollback always preserves user decisions.
+- Add `maintenance.allowAgentMutations` and the daemon override `CONTEXTOS_MAINTENANCE_READONLY=1` for read-only maintenance. Audit write and destructive executions.
+
+### Changed
+
+- Refresh managed agent instructions to start maintenance with `ctx_maintain` status and obtain user approval for destructive previews.
+
+### Fixed
+
+- Replace an idle, verified daemon when an MCP client connects with a different CLI version. Preserve active client sessions and return restart instructions when the running daemon lacks a requested tool.
+- Reject unknown or destination arguments to `ctx_maintain` with `invalid_args`.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

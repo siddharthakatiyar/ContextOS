@@ -265,6 +265,17 @@ describe('automatic existing-project setup', () => {
     expect(adapters.terminate).toHaveBeenCalledWith(44512);
     expect(adapters.wait).toHaveBeenCalledWith(44512);
   });
+  it('defers automatic setup while an older daemon has active MCP clients', async () => {
+    const { file, adapters } = daemon();
+    vi.mocked(adapters.request)
+      .mockResolvedValueOnce({ ok: true, version: '1.1.0' })
+      .mockResolvedValueOnce({ ok: false, error: 'Close active MCP clients before upgrading' });
+    await expect(
+      stopInstallationDaemon(project, file, 'token', true, adapters, true)
+    ).resolves.toBe(false);
+    expect(adapters.terminate).not.toHaveBeenCalled();
+    expect(adapters.wait).not.toHaveBeenCalled();
+  });
   it('restarts an owner reporting the replaced manifest version during a new setup revision', async () => {
     const { file, adapters } = daemon();
     const version = getPackageVersion();

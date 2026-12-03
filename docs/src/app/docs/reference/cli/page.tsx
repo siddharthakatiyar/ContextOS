@@ -1,6 +1,7 @@
 import { DocPage } from '@/components/docs/doc-page';
 import { SourceLink } from '@/components/docs/source-link';
 import { buildMetadata } from '@/lib/seo';
+import Link from 'next/link';
 
 export const metadata = buildMetadata({
   title: 'CLI Reference',
@@ -14,7 +15,7 @@ export default function CliDocs() {
       title="CLI Reference"
       description="Command-line interface commands for managing ContextOS in your repository."
       prev={{ title: 'Design Decisions', href: '/docs/design-decisions' }}
-      next={{ title: 'Configuration', href: '/docs/reference/configuration' }}
+      next={{ title: 'MCP Tools', href: '/docs/reference/mcp' }}
     >
       <SourceLink path="src/index.ts" />
 
@@ -31,6 +32,10 @@ export default function CliDocs() {
       <div className="border-t border-neutral-800 my-8"></div>
 
       <h2>1.3.0 knowledge maintenance</h2>
+      <p>
+        Starting in 1.3.1, agents use{' '}
+        <Link href="/docs/reference/mcp#ctx-maintain">ctx_maintain</Link> for routine maintenance.
+      </p>
       <pre>
         <code>{`contextos verify --dry-run --json
 contextos verify --fix

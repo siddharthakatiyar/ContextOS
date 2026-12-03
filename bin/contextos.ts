@@ -121,7 +121,10 @@ async function main(): Promise<void> {
     !args.some((arg) => ['--help', '-h'].includes(arg))
   ) {
     const { upgradeExistingProjects } = await import('../src/cli/utils/installation-setup.js');
-    await upgradeExistingProjects({ cwd: process.env.CONTEXTOS_REPO_ROOT || process.cwd() });
+    await upgradeExistingProjects({
+      cwd: process.env.CONTEXTOS_REPO_ROOT || process.cwd(),
+      preserveActiveClients: true
+    });
   }
 
   if (!skipsFirstUseAutoPatchNotice(args) && process.env.CONTEXTOS_AUTO_PATCH_REEXEC !== '1') {

@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as configModule from '../../src/config/index.js';
 import { defaultConfig } from '../../src/config/defaults.js';
 import { compile } from '../../src/core/compiler/index.js';
+import { compileRankedContext } from '../../src/core/retrieval/knowledge-assembly.js';
 import { RetrievalResult, ScoredChunk } from '../../src/core/retrieval/types.js';
 
 function makeChunk(id: string, content: string, score: number): ScoredChunk {
@@ -37,6 +38,55 @@ const intent: RetrievalResult['intent'] = {
 };
 
 describe('Compiler', () => {
+  it('renders repeated saved-knowledge stub labels once and omits empty bodies', () => {
+    const memory = (id: string, content: string) => ({
+      ...makeChunk(id, content, 10),
+      sourceFile: 'memory.fact',
+      sectionTitle: 'verified knowledge',
+      symbolName: undefined,
+      language: undefined,
+      startLine: null,
+      endLine: null
+    });
+    const chunks = [memory('empty-a', ''), memory('empty-b', '  \n  ')];
+    const result = { chunks, expandedEntities: [], intent, latencyMs: 0 };
+    const compiled = compileRankedContext(result, { maxTokens: 250, explain: true });
+    expect(compiled.output.match(/verified knowledge/g)).toHaveLength(1);
+    expect(compiled.output).not.toContain('Saved knowledge');
+    expect(compiled.knowledgeText?.size).toBe(0);
+    expect(compiled.diagnostics?.includedChunks).toEqual(
+      chunks.map(({ id }) => ({ id, representation: 'stub' }))
+    );
+  });
+
+  it.each(['markdown', 'xml'] as const)(
+    'keeps only the rendered saved-knowledge excerpt for compact %s citations',
+    (outputFormat) => {
+      const content = 'The billing gateway attaches a reference to each credit note. '.repeat(100);
+      const chunk = {
+        ...makeChunk('saved', content, 10),
+        sourceFile: 'memory.fact',
+        sectionTitle: 'verified knowledge',
+        symbolName: undefined,
+        language: undefined,
+        summary: null
+      };
+      const result = { chunks: [chunk], expandedEntities: [], intent, latencyMs: 0 };
+      const compiled = compileRankedContext(result, {
+        maxTokens: 160,
+        outputFormat,
+        explain: true
+      });
+      const excerpt = compiled.knowledgeText?.get(chunk.id);
+      expect(excerpt).toMatch(/The billing gateway.*…$/);
+      expect(compiled.output).toContain(excerpt);
+      expect(excerpt!.length).toBeLessThan(content.length);
+      expect(compiled.diagnostics?.includedChunks).toEqual([
+        { id: chunk.id, representation: 'excerpt' }
+      ]);
+    }
+  );
+
   it('compiles full bodies when within token budget', () => {
     const chunk1 = makeChunk('1', 'console.log("hello");', 10);
     const chunk2 = makeChunk('2', 'const a = 1;', 5);

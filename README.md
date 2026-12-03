@@ -98,6 +98,34 @@ Reconnect or restart the coding agent to refresh its loaded tools. A custom MCP
 entry pinned to an older executable or package version needs updating separately;
 ContextOS preserves explicit client settings.
 
+## Agent-driven maintenance (1.3.1)
+
+After `contextos init`, agents use the `ctx_maintain` MCP tool for routine maintenance. Start with `{"action":"status"}`. The tool uses the same scope selectors as `ctx_review` and `ctx_impact`. Add `verbose: true` for full details.
+
+| Action                   | Kind        | Description                                                                |
+| ------------------------ | ----------- | -------------------------------------------------------------------------- |
+| `help`                   | read        | List maintenance actions and their kinds.                                  |
+| `status`                 | read        | Show index readiness, knowledge health, backup age and maintenance policy. |
+| `task_list`              | read        | List tasks with saved knowledge counts.                                    |
+| `task_rollback`          | destructive | Remove a task’s saved knowledge while preserving user decisions.           |
+| `verify`                 | read        | Check saved knowledge against current evidence.                            |
+| `verify_apply`           | destructive | Persist evidence verification changes.                                     |
+| `doctor`                 | read        | Inspect ContextOS health and get repair guidance.                          |
+| `backup_create`          | write       | Create a backup under the state directory’s `backups/`.                    |
+| `backup_list`            | read        | List available ContextOS backups.                                          |
+| `backup_verify`          | read        | Check a backup’s integrity.                                                |
+| `backup_restore_preview` | read        | Preview a restore and return the exact CLI command.                        |
+| `infra_list`             | read        | List imported infrastructure knowledge.                                    |
+| `infra_import`           | write       | Import deterministic infrastructure facts and links.                       |
+| `export_knowledge`       | write       | Export saved knowledge under the state directory’s `exports/`.             |
+| `update_check`           | read        | Report the installed version and update command.                           |
+
+Write actions require no token. For destructive actions, review the dry run, then repeat the same call with the returned `confirmToken` in `confirm_token`. Keep the arguments, scope and verbosity the same. Tokens expire after 10 minutes and work once on the same daemon. Changes to the affected record IDs return a fresh preview, as do changes to the evidence verification plan. Review the new preview before confirming again.
+
+Set `maintenance.allowAgentMutations: false` in ContextOS config or `CONTEXTOS_MAINTENANCE_READONLY=1` in the daemon environment for read-only maintenance. Executed writes and destructive actions are audited with the resolved author, task and model when available.
+
+Initialization, updates and actual backup restores run through the CLI. `update_check` reports `contextos update` and only contacts the registry with `args.check_registry: true`. An actual restore requires a stopped daemon. See the [1.3.1 upgrade notes](UPGRADING.md#131).
+
 ## Knowledge review, infrastructure and impact (1.3.0)
 
 ```bash

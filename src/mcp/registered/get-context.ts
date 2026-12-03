@@ -290,7 +290,9 @@ export default function register(c: WorkspaceToolContext): void {
                   scope.sources.find((s) => s.repoId === chunk.repoId)?.projectId,
                 projectName:
                   chunk.repoName ?? scope.sources.find((s) => s.repoId === chunk.repoId)?.name,
-                ...(chunk.sourceFile === 'memory.fact' ? { text: chunk.content } : {}),
+                ...(compiled.knowledgeText?.has(chunk.id)
+                  ? { text: compiled.knowledgeText.get(chunk.id) }
+                  : {}),
                 worktreeId: chunk.worktreeId,
                 branch: chunk.branch,
                 head: chunk.head,

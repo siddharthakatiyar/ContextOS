@@ -33,11 +33,19 @@ import { ReadinessChangedError } from '../core/workspace/readiness.js';
 
 type Handler = (args: Record<string, unknown>) => Promise<CallToolResult>;
 type Definition = { name: string; description: string; schema: z.ZodRawShape; handler: Handler };
+type ObjectToolConfig = { description: string; inputSchema: z.ZodObject };
 function capture(register: (server: McpServer) => void): Definition[] {
   const definitions: Definition[] = [];
   register({
     tool: (name: string, description: string, schema: z.ZodRawShape, handler: Handler) =>
-      definitions.push({ name, description, schema, handler })
+      definitions.push({ name, description, schema, handler }),
+    registerTool: (name: string, config: ObjectToolConfig, handler: Handler) =>
+      definitions.push({
+        name,
+        description: config.description,
+        schema: config.inputSchema.shape,
+        handler
+      })
   } as unknown as McpServer);
   return definitions;
 }
@@ -59,30 +67,35 @@ export function createWorkspaceToolContext(
   }
 ) {
   const originalServer = server;
+  const withWorkspaceContext =
+    (name: string, handler: Handler): Handler =>
+    async (args) => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await runtime.withSnapshot(() =>
+            options.sessionEnvironment
+              ? withSessionEnvironment(options.sessionEnvironment, () => handler(args))
+              : handler(args)
+          );
+        } catch (error) {
+          if (name !== 'get_context' || attempt > 0 || !(error instanceof ReadinessChangedError))
+            return failure(error);
+          // Leave the failed snapshot before waiting for startup watchers or
+          // retiring stale runtimes. Refresh may itself be waiting for readers.
+          try {
+            await runtime.refreshReadState();
+          } catch (refreshError) {
+            return failure(refreshError);
+          }
+        }
+      }
+    };
   server = {
     server: originalServer.server,
     tool: (name: string, description: string, schema: z.ZodRawShape, handler: Handler) =>
-      originalServer.tool(name, description, schema, async (args) => {
-        for (let attempt = 0; ; attempt++) {
-          try {
-            return await runtime.withSnapshot(() =>
-              options.sessionEnvironment
-                ? withSessionEnvironment(options.sessionEnvironment, () => handler(args))
-                : handler(args)
-            );
-          } catch (error) {
-            if (name !== 'get_context' || attempt > 0 || !(error instanceof ReadinessChangedError))
-              return failure(error);
-            // Leave the failed snapshot before waiting for startup watchers or
-            // retiring stale runtimes. Refresh may itself be waiting for readers.
-            try {
-              await runtime.refreshReadState();
-            } catch (refreshError) {
-              return failure(refreshError);
-            }
-          }
-        }
-      })
+      originalServer.tool(name, description, schema, withWorkspaceContext(name, handler)),
+    registerTool: (name: string, config: ObjectToolConfig, handler: Handler) =>
+      originalServer.registerTool(name, config, withWorkspaceContext(name, handler))
   } as unknown as McpServer;
   const sent = new SentRegistry();
   const sessions = new Map<
