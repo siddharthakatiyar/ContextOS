@@ -1,5 +1,6 @@
 import { withSessionEnvironment } from '../core/knowledge/session-context.js';
 import { workspaceToolRegistry } from './tool-registry.js';
+import { withToolAnnotations } from './tool-annotations.js';
 import path from 'node:path';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -66,7 +67,7 @@ export function createWorkspaceToolContext(
     sessionEnvironment?: NodeJS.ProcessEnv;
   }
 ) {
-  const originalServer = server;
+  const originalServer = withToolAnnotations(server);
   const withWorkspaceContext =
     (name: string, handler: Handler): Handler =>
     async (args) => {

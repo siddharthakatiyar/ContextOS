@@ -31,7 +31,9 @@ it.each([
   [{}, {}, 'verified'],
   [{}, { env: { CONTEXTOS_REVIEW_MODE: '1' } }, 'proposed'],
   [{}, { review: true }, 'proposed'],
-  [{ status: 'verified' }, { review: true }, 'verified'],
+  [{ status: 'verified' }, { review: true }, 'proposed'],
+  [{ status: 'verified' }, { env: { CONTEXTOS_REVIEW_MODE: '1' } }, 'proposed'],
+  [{ status: 'verified' }, {}, 'verified'],
   [{ status: 'stale' }, { review: true }, 'stale'],
   [{ provenance: 'user', status: 'proposed' }, { review: true }, 'verified']
 ] as const)('applies MCP policy %j / %j', (params, options, status) => {

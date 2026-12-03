@@ -5,8 +5,11 @@ import path from 'node:path';
 import {
   buildExecutionEnv,
   registerExecuteTool,
+  hardenedGitArgs,
   repoScriptsAllowed,
-  validateSymlinkFollowOptions
+  validateGitBranchArgs,
+  validateSymlinkFollowOptions,
+  validateTscArgs
 } from '../../src/mcp/tools/execute.js';
 import { validateCommandArguments } from '../../src/utils/command-guard.js';
 
@@ -172,6 +175,170 @@ describe('ctx_execute repo-script gate (execAllowRepoScripts)', () => {
       expect(env.npm_config_prefix).toBe('/workspace');
       expect(env.npm_config_global).toBe('false');
       expect(env.npm_config_userconfig).toBe(process.platform === 'win32' ? 'NUL' : '/dev/null');
+    });
+  });
+});
+
+describe('ctx_execute write and mutation guards', () => {
+  type Handler = (input: {
+    command: string;
+    cwd?: string;
+  }) => Promise<{ isError?: boolean; content: Array<{ text?: string }> }>;
+  let root: string;
+  let handler: Handler;
+  const previous = new Map<string, string | undefined>();
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'contextos-exec-guards-'));
+    for (const key of ['CONTEXTOS_REPO_ROOT', 'CONTEXTOS_EXEC_ALLOW_SCRIPTS']) {
+      previous.set(key, process.env[key]);
+    }
+    process.env.CONTEXTOS_REPO_ROOT = root;
+    delete process.env.CONTEXTOS_EXEC_ALLOW_SCRIPTS;
+    const server = {
+      tool: (...args: unknown[]) => {
+        handler = args[3] as Handler;
+      }
+    };
+    registerExecuteTool(server as never, root);
+  });
+
+  afterEach(() => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it.each(['-fprint', '-fprint0', '-fprintf', '-fls', '-FPRINT'])(
+    'rejects find %s, which writes to a file',
+    async (flag) => {
+      const result = await handler({ command: `find . ${flag} out.txt`, cwd: root });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain('Dangerous find flags');
+      expect(fs.existsSync(path.join(root, 'out.txt'))).toBe(false);
+    }
+  );
+
+  it('rejects tree -o, including combined short flags', async () => {
+    for (const command of ['tree -o out.txt', 'tree -ao out.txt']) {
+      const result = await handler({ command, cwd: root });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain('tree -o');
+    }
+    expect(fs.existsSync(path.join(root, 'out.txt'))).toBe(false);
+  });
+
+  describe('git branch', () => {
+    it.each([
+      ['branch'],
+      ['branch', '-a'],
+      ['branch', '-vv'],
+      ['branch', '--show-current'],
+      ['branch', '--list', 'feat/*'],
+      ['branch', '--contains', 'abc123'],
+      ['branch', '--merged', 'main'],
+      ['branch', '--sort=-committerdate', '--format=%(refname)']
+    ])('allows listing: %j', (...args) => {
+      expect(validateGitBranchArgs(args)).toBeNull();
+    });
+
+    it.each([
+      ['branch', '-D', 'main'],
+      ['branch', '-d', 'old'],
+      ['branch', '-m', 'old', 'new'],
+      ['branch', '-f', 'main', 'HEAD'],
+      ['branch', '--delete', 'old'],
+      ['branch', '--force', 'x'],
+      ['branch', '--set-upstream-to=origin/main'],
+      ['branch', '-u', 'origin/main'],
+      ['branch', '--unset-upstream'],
+      ['branch', '--edit-description'],
+      ['branch', 'new-branch'],
+      ['branch', '-v', 'new-branch'],
+      ['branch', '--', 'x']
+    ])('rejects mutation: %j', (...args) => {
+      expect(validateGitBranchArgs(args)).toEqual(expect.any(String));
+    });
+
+    it('is enforced through the handler without touching refs', async () => {
+      const result = await handler({ command: 'git branch -D main', cwd: root });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain('git branch');
+    });
+  });
+
+  it('rejects git options that run external programs', async () => {
+    for (const command of [
+      'git diff --ext-diff',
+      'git log -p --textconv',
+      'git diff --no-index a b'
+    ]) {
+      const result = await handler({ command, cwd: root });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain('not allowed');
+    }
+  });
+
+  it('injects hardening options ahead of the git subcommand and its arguments', () => {
+    expect(hardenedGitArgs(['status', '--short'])).toEqual([
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'core.pager=cat',
+      'status',
+      '--short'
+    ]);
+    expect(hardenedGitArgs(['diff', '--', 'a.txt'])).toEqual([
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'core.pager=cat',
+      'diff',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--',
+      'a.txt'
+    ]);
+    expect(hardenedGitArgs(['log', '-1'])).toContain('--no-textconv');
+  });
+
+  describe('tsc', () => {
+    it('requires --noEmit unless repository scripts are allowed', () => {
+      expect(validateTscArgs([], false)).toContain('--noEmit');
+      expect(validateTscArgs(['-p', 'tsconfig.json'], false)).toContain('--noEmit');
+      expect(validateTscArgs(['--noEmit'], false)).toBeNull();
+      expect(validateTscArgs(['-p', 'tsconfig.json', '--noEmit'], false)).toBeNull();
+      expect(validateTscArgs(['--noEmit', 'false'], false)).toContain('--noEmit');
+      expect(validateTscArgs(['--noEmit=false'], false)).toContain('--noEmit');
+    });
+
+    it('rejects build and file-writing options without the script opt-in', () => {
+      for (const flag of [
+        '--build',
+        '-b',
+        '--incremental',
+        '--composite',
+        '--outDir',
+        '--outFile',
+        '--declarationDir',
+        '--generateTrace',
+        '--tsBuildInfoFile'
+      ]) {
+        expect(validateTscArgs(['--noEmit', flag, 'x'], false)).toContain('can write files');
+      }
+    });
+
+    it('allows emit when repository scripts are enabled', () => {
+      expect(validateTscArgs([], true)).toBeNull();
+      expect(validateTscArgs(['--build'], true)).toBeNull();
+    });
+
+    it('is enforced through the handler', async () => {
+      const result = await handler({ command: 'tsc', cwd: root });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain('--noEmit');
     });
   });
 });

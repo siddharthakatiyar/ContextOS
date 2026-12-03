@@ -10,6 +10,18 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 ## [Unreleased]
 
+### Security
+
+- `ctx_execute` now rejects `find -fprint`, `-fprint0`, `-fprintf` and `-fls`, and `tree -o`, which write files. `git branch` is limited to listing (no create, delete, move or upstream changes) and `tsc` is limited to `--noEmit` unless `execAllowRepoScripts` is enabled. git runs with `core.fsmonitor=false`, `--no-ext-diff` and `--no-textconv`, and `--ext-diff`, `--textconv` and `--no-index` are rejected.
+- In review mode an agent can no longer self-verify by passing `status: "verified"`; the write is saved as `proposed`. `provenance: "user"` writes are unchanged.
+- `repoScriptsAllowed` now requires an explicit `execAllowRepoScripts: true` instead of anything other than `false`.
+- Document in SECURITY.md that maintenance confirmation tokens are not human authentication, that reads are confined but not filtered, and which git configuration hostile repositories can abuse.
+
+### Changed
+
+- Every MCP tool now advertises `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations so clients can auto-approve inspection tools and prompt for `ctx_execute`, `ctx_forget`, `ctx_unlink`, `ctx_review` and `ctx_maintain`.
+- Rewrite the `ctx_execute`, `ctx_maintain`, `ctx_review`, `ctx_forget`, `ctx_unlink`, `ctx_remember`, `reindex_context` and status tool descriptions to state their real limits, and point `ctx_read_file` at `ctx_symbol` instead of the legacy `get_symbol`.
+
 - Stop running the packed-install smoke test on Windows in CI and the release workflow to save Actions minutes; Linux and macOS remain covered.
 
 ## [1.3.1] - 2026-12-02

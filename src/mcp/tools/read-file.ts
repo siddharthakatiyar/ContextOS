@@ -12,7 +12,7 @@ export function registerReadFileTool(
 ) {
   server.tool(
     'ctx_read_file',
-    'Read a file (or a line range) when get_context stubs or truncates. Prefer start_line/end_line from stub paths (e.g. path.ts:12-84) over whole-file reads. Prefer get_symbol when you only need one named symbol. Max 2000 lines per call.',
+    'Read a file (or a line range) when get_context stubs or truncates. Prefer start_line/end_line from stub paths (e.g. path.ts:12-84) over whole-file reads. Prefer ctx_symbol when you only need one named symbol. Read-only, confined to the selected project; files over 1 MB are refused. Max 2000 lines per call.',
     {
       filePath: z.string().describe('The absolute or relative path to the file to read'),
       start_line: z

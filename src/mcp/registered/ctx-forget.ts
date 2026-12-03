@@ -16,7 +16,7 @@ export default function register(c: WorkspaceKnowledgeContext): void {
   } = c;
   server.tool(
     'ctx_forget',
-    'Remove one specific saved durable fact.',
+    'Permanently remove one saved durable fact or session note by id. Irreversible; ids come from ctx_review list or a write result. Does not remove links (use ctx_unlink).',
     { ...knowledgeWriteSchema, ...selectors, ...verbose, id: z.string() },
     wrap((args, graph) => {
       const scope = scopeFor(args);
