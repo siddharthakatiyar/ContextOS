@@ -20,6 +20,10 @@ ContextOS v1.0.0 is stable and production-ready. Its documented CLI, default MCP
 - **Enhanced MCP Tools**: Exposing more granular graph-traversal capabilities to connected LLMs via the Model Context Protocol.
 - **Windows Support**: Ensuring native Windows path handling and daemon stability.
 
+## Next (v1.3.2)
+
+- **Agent-managed groups**: a `group_assign` action in `ctx_maintain` so an agent can create a group and add or remove projects through MCP, using the same dry run and single-use confirmation token as other changes. Today `contextos group create/add` is the user's step.
+
 ## Long-term Vision (v2.0+)
 
 - **Distributed Project Knowledge**: Securely sharing project metadata across developer teams.
