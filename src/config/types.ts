@@ -19,6 +19,12 @@ export interface PipelineConfig {
 export interface ContextOSConfig {
   knowledge?: { review?: boolean; sessionTtlHours?: number };
   maintenance?: { allowAgentMutations?: boolean };
+  /**
+   * Project identity (RFC 0001, experimental). `autoLink` is honored only from the global
+   * `~/.contextos/config.json`; `remote` only from the global or per-project config. Repository
+   * `.contextos/config.json` may set neither.
+   */
+  identity?: { autoLink?: boolean; remote?: string };
   dbPath: string;
   globalContextDir: string;
 
@@ -75,6 +81,9 @@ export const configJsonSchema = z
       .object({ review: z.boolean().optional(), sessionTtlHours: z.number().positive().optional() })
       .optional(),
     maintenance: z.object({ allowAgentMutations: z.boolean().optional() }).optional(),
+    identity: z
+      .object({ autoLink: z.boolean().optional(), remote: z.string().min(1).optional() })
+      .optional(),
     indexing: z.object({ infra: z.boolean().optional() }).optional(),
     dbPath: z.string().optional(),
     globalContextDir: z.string().optional(),

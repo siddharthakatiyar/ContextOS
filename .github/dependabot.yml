@@ -23,11 +23,6 @@ updates:
       - dependency-name: '@types/node'
         update-types:
           - 'version-update:semver-major'
-      # 0.22 -> 0.27 removed the default export Parser.init()/new Parser() that
-      # src/core/parser/code-parser.ts uses. Keep 0.22.x patches; block 0.x minors.
-      - dependency-name: 'web-tree-sitter'
-        update-types:
-          - 'version-update:semver-minor'
 
   - package-ecosystem: 'github-actions'
     directory: '/'

@@ -4,6 +4,7 @@ import path from 'path';
 import { defaultConfig } from './defaults.js';
 import { ContextOSConfig, configJsonSchema } from './types.js';
 import { getContextOSHome } from '../core/storage/database.js';
+import { stripUntrustedIdentity } from '../core/workspace/project-identity.js';
 
 export * from './types.js';
 
@@ -53,6 +54,7 @@ export function loadConfig(opts?: { forceReload?: boolean; cwd?: string }): Cont
       const raw = JSON.parse(fs.readFileSync(repoConfigPath, 'utf8'));
       const validated = validateConfigJson(raw, repoConfigPath);
       if (validated) {
+        stripUntrustedIdentity(validated, 'repo', repoConfigPath);
         config = mergeDeep(config, validated);
       }
     } catch (e) {
@@ -69,7 +71,10 @@ export function loadConfig(opts?: { forceReload?: boolean; cwd?: string }): Cont
         JSON.parse(fs.readFileSync(projectConfigPath, 'utf8')),
         projectConfigPath
       );
-      if (validated) config = mergeDeep(config, validated);
+      if (validated) {
+        stripUntrustedIdentity(validated, 'project', projectConfigPath);
+        config = mergeDeep(config, validated);
+      }
     } catch (error) {
       console.error('Error loading project config:', error);
     }

@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import { formatIndexWarning } from '../../core/daemon/index-status.js';
 import { WorkspaceRegistry } from '../../core/workspace/registry.js';
 import { WorkspaceRuntime } from '../../core/workspace/runtime.js';
+import { identityHints } from '../utils/identity-policy.js';
 export const statusCommand = new Command('status')
   .description('Show global project/worktree indexing status')
   .option('--json', 'Return JSON')
@@ -50,6 +51,8 @@ export const statusCommand = new Command('status')
             const warning = formatIndexWarning(progress);
             if (warning) console.log(warning);
           }
+          for (const hint of identityHints(registry, [...new Set(views.map((v) => v.projectId))]))
+            console.log(`Hint: ${hint}`);
         }
       } finally {
         await runtime.close();

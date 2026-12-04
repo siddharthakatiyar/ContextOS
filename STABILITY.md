@@ -26,6 +26,12 @@ Keys defined in [`config.schema.json`](config.schema.json) will not be removed o
 ### 4. On-disk database
 The SQLite index is an **ephemeral, rebuildable** artifact — it is not a stable public interface. Schema migrations are applied automatically, and a corrupted index self-heals by rebuilding. Do not depend on the internal table layout.
 
+### Experimental surfaces
+
+New surfaces start experimental, per [`rfcs/README.md`](rfcs/README.md): they are documented in the CHANGELOG, may change in minor releases, and are not covered by the guarantees above until they have shipped and are listed here. Currently experimental:
+
+- **Project identity and linking (RFC 0001):** `contextos project identity`, `project identity set|unset`, `project link`, `project unlink`, `--link` on `init` and `project add`, and the `identity.autoLink` and `identity.remote` configuration keys. The additive `identity` field of `ctx_scope` follows the same stability.
+
 ## Deprecation policy
 
 When a stable feature must change incompatibly:

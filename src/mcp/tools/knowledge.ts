@@ -161,6 +161,14 @@ export function registerLegacyKnowledgeTools(server: McpServer, dbs: DB[]) {
   );
 }
 
+/** What `ctx_scope` reports per project: canonical identity and link-group membership. */
+export interface ScopeIdentity {
+  canonical: string;
+  kind: 'override' | 'remote' | 'local';
+  linkGroup: string | null;
+  linkedProjects: { projectId: string; name: string }[];
+}
+
 // Workspace tools deliberately open the small graph connection per operation. No connection
 // lifetime or mutable selection is shared with another MCP client.
 export function createWorkspaceKnowledgeContext(
@@ -182,6 +190,8 @@ export function createWorkspaceKnowledgeContext(
     ) => boolean;
     defaultGroup?: string;
     catalog?: () => unknown;
+    /** Identity and link-group summary for `ctx_scope` (RFC 0001). */
+    identity?: (projectId: string) => ScopeIdentity | undefined;
   }
 ) {
   const selectors = {

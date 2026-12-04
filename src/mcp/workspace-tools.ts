@@ -323,6 +323,11 @@ export function createWorkspaceToolContext(
     },
     clearCache: () => cache.clear(),
     defaultGroup: options.workspace,
+    identity: (projectId) => {
+      const { canonical, kind, linkGroup, linkedProjects } =
+        runtime.registry.projectIdentity(projectId);
+      return { canonical, kind, linkGroup, linkedProjects };
+    },
     catalog: () => {
       const views = options.workspace
         ? runtime.registry.list(options.workspace, true)
@@ -332,7 +337,15 @@ export function createWorkspaceToolContext(
         groups: options.workspace
           ? [runtime.registry.workspace(options.workspace)]
           : runtime.registry.workspaces(),
-        projects: runtime.registry.projects().filter((project) => projects.has(project.id)),
+        projects: runtime.registry
+          .projects()
+          .filter((project) => projects.has(project.id))
+          .map((project) => {
+            const { canonical, kind, linkGroup, linkedProjects } = runtime.registry.projectIdentity(
+              project.id
+            );
+            return { ...project, identity: { canonical, kind, linkGroup, linkedProjects } };
+          }),
         worktrees: runtime.registry
           .worktrees()
           .filter((worktree) => projects.has(worktree.projectId)),
