@@ -27,7 +27,8 @@ export const commandRegistry: readonly (() => Promise<Command>)[] = [
   () => import('./commands/updates.js').then((m) => m.updatesCommand),
   () => import('./commands/repo.js').then((m) => m.repoCommand),
   () => import('./commands/group.js').then((m) => m.groupCommand),
-  () => import('./commands/worktree.js').then((m) => m.worktreeCommand)
+  () => import('./commands/worktree.js').then((m) => m.worktreeCommand),
+  () => import('./commands/tools.js').then((m) => m.toolsCommand)
 ];
 export function loadCommands(): Promise<Command[]> {
   return Promise.all(commandRegistry.map((load) => load()));

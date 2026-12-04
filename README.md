@@ -618,6 +618,7 @@ contextos upgrade --dry-run    # Print a portable manual upgrade plan without ch
 contextos updates policy      # Show the per-user update setting (auto-patch by default)
 contextos updates policy notify     # Disable automatic patch updates
 contextos updates policy auto-patch # Enable automatic patch updates
+contextos tools schema --provider gemini --flat --check # Tool schemas per provider API (experimental)
 contextos watch                # Live re-index on file changes
 ```
 
