@@ -104,11 +104,21 @@ export async function verifyPacket(
   if (packet.budget.tokens !== packet.request.budget.tokens)
     bad('budget', 'budget.tokens', 'Differs from request.budget.tokens.');
   const { budget: omittedBudget, duplicate } = packet.omitted.byReason;
-  if (packet.omitted.candidates !== packet.items.length + omittedBudget + duplicate)
+  const omittedEvidence = packet.omitted.byReason.evidence ?? 0;
+  if (
+    packet.omitted.candidates !==
+    packet.items.length + omittedBudget + duplicate + omittedEvidence
+  )
     bad(
       'omitted',
       'omitted.candidates',
-      'Does not equal items + omitted budget + omitted duplicate.'
+      'Does not equal items + omitted budget + omitted duplicate + omitted evidence.'
+    );
+  if (omittedEvidence && !packet.request.include.facts && !packet.request.include.links)
+    bad(
+      'omitted',
+      'omitted.byReason.evidence',
+      'Omitted evidence although neither facts nor links are included.'
     );
   if (!packet.request.include.content && packet.items.some((i) => i.content !== undefined))
     bad('content', 'items', 'A reference-only request must not carry content.');
@@ -140,11 +150,18 @@ export async function verifyPacket(
     return bytes;
   };
   const rendered: string[] = [];
+  const seenHash = new Set<string>();
+  const seenRange = new Set<string>();
   try {
     // 3. Items.
     for (const [i, item] of packet.items.entries()) {
       const at = `items[${i}]`;
       checked.items++;
+      const rangeKey = `${item.path}\0${item.range.startByte}\0${item.range.endByte}`;
+      if (seenHash.has(item.chunkHash) || seenRange.has(rangeKey))
+        bad('duplicate', at, 'Duplicates an earlier item (same chunkHash or same path and range).');
+      seenHash.add(item.chunkHash);
+      seenRange.add(rangeKey);
       if (item.reason && item.reason.rank !== i + 1)
         bad('rank', `${at}.reason.rank`, `Expected rank ${i + 1}.`);
       const actual = tree.get(item.path);
@@ -189,6 +206,17 @@ export async function verifyPacket(
         bad('range', `${at}.range`, 'The line numbers do not match the byte range.');
       const slice = bytes.subarray(startByte, endByte);
       const text = slice.toString('utf8');
+      // The chunk hash covers the range's bytes, with or without the line's newline.
+      const trimmed = bytes[endByte - 1] === 0x0a ? slice.subarray(0, -1) : slice;
+      const extended = bytes[endByte] === 0x0a ? bytes.subarray(startByte, endByte + 1) : slice;
+      if (![slice, trimmed, extended].some((part) => sha256Hex(part) === item.chunkHash))
+        bad('chunkHash', `${at}.chunkHash`, 'The bytes of the range do not hash to chunkHash.');
+      if (packet.request.include.content && item.tier === 'full' && item.content === undefined)
+        bad(
+          'content',
+          `${at}.content`,
+          'A full item must carry content when include.content is true.'
+        );
       if (item.tier === 'full' && item.content !== undefined && item.content !== text)
         bad('content', `${at}.content`, 'content is not the blob bytes of the range.');
       rendered.push(

@@ -21,6 +21,7 @@ import { entityRef } from './identity.js';
 import { loadConfig } from '../../config/index.js';
 import { getErrorMessage } from '../../utils/errors.js';
 import { ReadinessChangedError, unavailableError } from './readiness.js';
+import { compareStrings } from '../../utils/compare.js';
 
 export function qualifyChunk<T extends ScoredChunk>(chunk: T, source: RepositorySource): T {
   return {
@@ -178,7 +179,7 @@ export async function retrieveWorkspace(
       const seen = new Set(chunks.map((chunk) => chunk.id));
       let frontier = chunks
         .slice()
-        .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+        .sort((a, b) => b.score - a.score || compareStrings(a.id, b.id))
         .slice(0, 10)
         .map((chunk) => chunk.id);
       frontier = [...new Set([...frontier, ...learned.sourceRefs])];
@@ -289,7 +290,7 @@ export async function retrieveWorkspace(
       graph.close();
     }
   }
-  chunks.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  chunks.sort((a, b) => b.score - a.score || compareStrings(a.id, b.id));
   return {
     knowledgeLinks,
     learnedLinks,

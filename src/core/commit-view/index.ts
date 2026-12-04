@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -32,6 +33,17 @@ import { BlobReader, blobOidAt, listBlobs, resolveCommit } from './git-objects.j
  */
 
 const COMPLETE_KEY = 'commit_view_complete';
+/** Chunk identity layout: 2 = chunks live under a checkout-independent virtual root. */
+const LAYOUT_KEY = 'commit_view_layout';
+const LAYOUT = '2';
+
+/**
+ * Commit views index blobs under a constant virtual root, never the checkout path, so chunk IDs
+ * (which hash the file path) are the same for every clone of the commit.
+ */
+function virtualRoot(root: string): string {
+  return path.join(path.parse(path.resolve(root)).root, '.contextos-commit-view');
+}
 
 export interface CommitViewTarget {
   projectId: string;
@@ -128,7 +140,7 @@ function getMeta(db: Database.Database, key: string): string | undefined {
 }
 
 function readInfo(db: Database.Database, dbPath: string): CommitViewInfo | undefined {
-  if (getMeta(db, COMPLETE_KEY) !== '1') return undefined;
+  if (getMeta(db, COMPLETE_KEY) !== '1' || getMeta(db, LAYOUT_KEY) !== LAYOUT) return undefined;
   const commit = getMeta(db, 'commit_sha');
   const tree = getMeta(db, 'commit_tree');
   if (!commit || !tree) return undefined;
@@ -159,7 +171,7 @@ export async function indexCommitView(
   // Build into a private temporary database and rename it over the view only once it is
   // complete, so an existing view is never mutated in place: a failed or interrupted build
   // leaves it exactly as it was, and readers never see a half-built index.
-  const buildPath = `${finalPath}.building-${process.pid}`;
+  const buildPath = `${finalPath}.building-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
   removeBuild(buildPath);
   const db = new DB(buildPath);
   const reader = new BlobReader(target.root);
@@ -169,7 +181,8 @@ export async function indexCommitView(
     ensureSchema(raw);
 
     const viewId = commitViewId(commit);
-    bindRepository(raw, viewId, target.root, {
+    const rootDir = virtualRoot(target.root);
+    bindRepository(raw, viewId, rootDir, {
       projectId: target.projectId,
       worktreeId: 'commit',
       viewId,
@@ -177,6 +190,7 @@ export async function indexCommitView(
       head: commit
     });
     setMeta(raw, COMPLETE_KEY, '0');
+    setMeta(raw, LAYOUT_KEY, LAYOUT);
     setMeta(raw, 'commit_sha', commit);
     setMeta(raw, 'commit_tree', tree);
 
@@ -188,12 +202,11 @@ export async function indexCommitView(
       return blob ? (await reader.read(blob.blobOid)).toString('utf8') : undefined;
     };
     // Ignore files come from the commit, not from the working tree.
-    const ignore = createIndexIgnore(target.root, config.ignorePatterns || [], {
+    const ignore = createIndexIgnore(rootDir, config.ignorePatterns || [], {
       gitignore: await text('.gitignore'),
       contextosignore: await text('.contextosignore')
     });
-    const indexer = new Indexer(db, target.root, config.ignorePatterns || []);
-    const rootDir = indexer.getRootDir();
+    const indexer = new Indexer(db, rootDir, config.ignorePatterns || [], undefined, target.root);
     const infra = config.indexing?.infra !== false;
     const kept = new Set<string>();
     let skipped = 0;

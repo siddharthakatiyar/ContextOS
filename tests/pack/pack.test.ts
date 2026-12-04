@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -302,5 +303,99 @@ describe('context packs: offline verification', () => {
     expect(
       (await verifyPacketText(serializePacket(packet), { repo: path.join(f.dir, 'nope') })).ok
     ).toBe(false);
+  });
+});
+
+describe('context packs: review regressions', () => {
+  const sign = async (packet: Packet, fixBudget = true): Promise<string> => {
+    if (fixBudget) {
+      const honest = await verifyPacket(JSON.parse(resign(packet)), { repo: f.repo });
+      const used = /Recomputed (\d+)/.exec(
+        honest.failures.find((x) => x.code === 'budget')?.message ?? ''
+      );
+      if (used) packet.budget.used = Number(used[1]);
+    }
+    return resign(packet);
+  };
+  const codes = async (text: string) =>
+    (await verifyPacketText(text, { repo: f.repo })).failures.map((x) => x.code);
+
+  it('gives byte-identical packets for clones at different paths (ties break on content, not path)', async () => {
+    const origin = path.join(f.dir, 'origin');
+    fs.mkdirSync(origin);
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+    git(origin, 'init', '-q', '-b', 'main');
+    for (let i = 0; i < 45; i++)
+      fs.writeFileSync(
+        path.join(origin, `f${String(i).padStart(2, '0')}.ts`),
+        `export function handleTokenRotation() {\n  return ${i};\n}\n`
+      );
+    git(origin, 'add', '-A');
+    git(origin, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'x');
+    const commit = git(origin, 'rev-parse', 'HEAD');
+    const run = async (name: string) => {
+      const repo = path.join(f.dir, name, 'repo');
+      fs.mkdirSync(path.dirname(repo), { recursive: true });
+      execFileSync('git', ['clone', '-q', origin, repo]);
+      const home = path.join(f.dir, name, 'home');
+      fs.mkdirSync(home, { recursive: true });
+      return serializePacket(
+        await buildPack(
+          {
+            schema: 'contextos.pack.request/v1',
+            project: 'remote:v1:example.com/acme/api',
+            commit,
+            query: 'handleTokenRotation',
+            role: 'implement',
+            budget: { tokens: 4000 },
+            include: { facts: true, links: true, content: true }
+          },
+          { projectId: 'p', root: repo, home, identity: 'remote:v1:example.com/acme/api' }
+        )
+      );
+    };
+    const a = await run('aaaa-clone');
+    const b = await run('zzzz-clone');
+    expect(b).toBe(a);
+  });
+
+  it('rejects a duplicated item even when rank, counts, budget and digest are fixed up', async () => {
+    const packet = clone(await pack());
+    packet.items.splice(1, 0, clone({ ...packet.items[0] } as never) as never);
+    packet.items.forEach((item, i) => item.reason && (item.reason.rank = i + 1));
+    packet.omitted.candidates += 1;
+    expect(await codes(await sign(packet))).toContain('duplicate');
+  });
+
+  it('rejects a range moved to another slice of the same blob', async () => {
+    const packet = clone(await pack());
+    const item = packet.items[0];
+    const bytes = fs.readFileSync(path.join(f.repo, item.path));
+    const nl = bytes.indexOf(0x0a) + 1;
+    item.range = { startByte: 0, endByte: nl - 1, startLine: 1, endLine: 1 };
+    item.content = bytes.subarray(0, nl - 1).toString('utf8');
+    expect(await codes(await sign(packet))).toContain('chunkHash');
+  });
+
+  it('builds the same view concurrently in one process without clobbering', async () => {
+    await Promise.all([
+      indexCommitView(f.target, f.commit, { force: true }),
+      indexCommitView(f.target, f.commit, { force: true })
+    ]);
+    expect((await indexCommitView(f.target, f.commit)).reused).toBe(true);
+  });
+
+  it('counts omitted evidence in the candidates sum', async () => {
+    const packet = clone(await pack({ include: { facts: false, links: false, content: true } }));
+    (packet.omitted.byReason as { evidence?: number }).evidence = 999;
+    expect(await codes(await sign(packet))).toContain('omitted');
+  });
+
+  it('rejects a full item without content when include.content is true', async () => {
+    const packet = clone(await pack());
+    expect(packet.items[0].tier).toBe('full');
+    delete (packet.items[0] as { content?: string }).content;
+    expect(await codes(await sign(packet, false))).toContain('content');
   });
 });

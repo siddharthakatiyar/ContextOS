@@ -7,6 +7,7 @@ import { estimateTokens } from '../../utils/tokens.js';
 import type { RetrievalResult, ScoredChunk } from './types.js';
 import { ChunksRepo } from '../storage/chunks-repo.js';
 import { buildLinkScope } from '../knowledge/link-scope.js';
+import { compareStrings } from '../../utils/compare.js';
 
 const STOP = new Set(
   'a an and are as at be by do does for from how in is it of on or repo repos repository repositories should the to use uses what when where which who with all'.split(
@@ -261,7 +262,7 @@ export function rankSavedKnowledge(
     (a, b) =>
       state(a.status) - state(b.status) ||
       b.relevance - a.relevance ||
-      a.chunk.id.localeCompare(b.chunk.id)
+      compareStrings(a.chunk.id, b.chunk.id)
   );
   const raw = result.chunks.filter((c) => c.sourceFile !== 'memory.fact');
   const maxRaw = Math.max(10, ...raw.map((c) => c.score));
@@ -284,7 +285,7 @@ export function rankSavedKnowledge(
       (a, b) =>
         Number(a.status === 'stale') - Number(b.status === 'stale') ||
         b.score - a.score ||
-        a.id.localeCompare(b.id)
+        compareStrings(a.id, b.id)
     )
     .slice(0, runtime.get(sources[0]).config.maxRetrievalResults);
   result.knowledgeLinks = [
@@ -293,7 +294,7 @@ export function rankSavedKnowledge(
     (a, b) =>
       state(a.status ?? 'verified') - state(b.status ?? 'verified') ||
       knowledgeRelevance(prompt, b.rationale) - knowledgeRelevance(prompt, a.rationale) ||
-      a.id.localeCompare(b.id)
+      compareStrings(a.id, b.id)
   );
   if (result.explanation)
     for (const chunk of result.chunks) {
