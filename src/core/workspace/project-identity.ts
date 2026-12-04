@@ -68,7 +68,7 @@ export function normalizeRemoteUrl(raw: string): string | null {
   const authority = match[2];
   const hostPort = authority.slice(authority.lastIndexOf('@') + 1);
   let host: string;
-  let port = '';
+  let port: string;
   if (hostPort.startsWith('[')) {
     const end = hostPort.indexOf(']');
     if (end < 0) return null;

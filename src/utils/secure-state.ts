@@ -43,7 +43,7 @@ export function assertNoSymlinkInPath(inputPath: string): string {
       stat = fs.lstatSync(current);
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
-      throw new Error(`${describe(resolved)} (${(error as Error).message})`);
+      throw new Error(`${describe(resolved)} (${(error as Error).message})`, { cause: error });
     }
     if (stat.isSymbolicLink() && !isTrustedTempAlias(current))
       throw new Error(`${describe(resolved)}: symlink component ${current}`);
@@ -60,14 +60,14 @@ export function ensurePrivateStateDir(inputPath: string): string {
   try {
     fs.mkdirSync(resolved, { recursive: true, mode: PRIVATE_DIR_MODE });
   } catch (error) {
-    throw new Error(`${describe(resolved)} (${(error as Error).message})`);
+    throw new Error(`${describe(resolved)} (${(error as Error).message})`, { cause: error });
   }
 
   let stat: fs.Stats;
   try {
     stat = fs.lstatSync(resolved);
   } catch (error) {
-    throw new Error(`${describe(resolved)} (${(error as Error).message})`);
+    throw new Error(`${describe(resolved)} (${(error as Error).message})`, { cause: error });
   }
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error(`${describe(resolved)}: expected a real directory`);
@@ -75,7 +75,9 @@ export function ensurePrivateStateDir(inputPath: string): string {
   try {
     fs.chmodSync(resolved, PRIVATE_DIR_MODE);
   } catch (error) {
-    throw new Error(`${describe(resolved)} cannot be made private (${(error as Error).message})`);
+    throw new Error(`${describe(resolved)} cannot be made private (${(error as Error).message})`, {
+      cause: error
+    });
   }
   return resolved;
 }
@@ -145,7 +147,8 @@ export function canonicalDirectory(inputPath: string): string {
     return fs.realpathSync(resolved);
   } catch (error) {
     throw new Error(
-      `${describe(resolved)} project root is unavailable (${(error as Error).message})`
+      `${describe(resolved)} project root is unavailable (${(error as Error).message})`,
+      { cause: error }
     );
   }
 }

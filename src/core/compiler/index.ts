@@ -575,7 +575,8 @@ export function compile(result: RetrievalResult, opts: CompilerOptions): Compile
     renderResult = renderPass(compressedChunks, result, opts, activeMaxTokens);
   }
 
-  let { output, tokenCount } = renderResult;
+  let { output } = renderResult;
+  let tokenCount: number;
 
   let removedGeneratedStubBlock = false;
   if (opts.explain) {

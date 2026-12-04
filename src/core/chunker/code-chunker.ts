@@ -176,12 +176,10 @@ export function segmentLargeSymbol(
     if (atBoundary && tok >= Math.floor(targetTokens * 0.7)) {
       flush(i - 1);
       bufStartIdx = i;
-      sawBlank = false;
     } else if (tok >= targetTokens * 1.35 && buf.length > 0) {
       // Hard cap — split even mid-block to avoid giant segments
       flush(i - 1);
       bufStartIdx = i;
-      sawBlank = false;
     }
 
     if (buf.length === 0) bufStartIdx = i;

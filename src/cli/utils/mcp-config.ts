@@ -13,7 +13,7 @@ export function readJsonObject(configPath: string): JsonObject {
     value = JSON.parse(raw);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`Cannot update invalid JSON config ${configPath}: ${detail}`);
+    throw new Error(`Cannot update invalid JSON config ${configPath}: ${detail}`, { cause: error });
   }
   if (value === null || Array.isArray(value) || typeof value !== 'object') {
     throw new Error(`Cannot update MCP config ${configPath}: top-level value must be an object`);
