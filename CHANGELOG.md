@@ -46,6 +46,11 @@ This project follows Semantic Versioning and Keep a Changelog.
 - Add SUPPORT.md describing where to ask questions, file bugs and report vulnerabilities, linked from CONTRIBUTING.md.
 - Add an RFC process in `rfcs/` and four draft RFCs (remote-stable project identity, Streamable HTTP transport, principals and token scopes, deterministic context packs), listed under "Proposed" in ROADMAP.md pending maintainer review.
 
+### Fixed
+
+- Linked-clone retrieval rechecks portable evidence on repeated queries, works with an offline writer checkout, and includes saved role facts in repository overviews. Review anchors linked decisions to the reader, deduplicates surviving copies across selected clones, and sweeps expiry within the selected scope.
+- `contextos import --by-identity` always checks the archive identity and skips destination conflicts that would change provenance or remove evidence.
+
 ## [1.3.1] - 2026-12-02
 
 ### Added
