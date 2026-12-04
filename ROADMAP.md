@@ -24,6 +24,15 @@ ContextOS v1.0.0 is stable and production-ready. Its documented CLI, default MCP
 
 - **Agent-managed groups**: a `group_assign` action in `ctx_maintain` so an agent can create a group and add or remove projects through MCP, using the same dry run and single-use confirmation token as other changes. Today `contextos group create/add` is the user's step.
 
+## Proposed (v1.4–v2.0, pending maintainer review)
+
+Draft design RFCs; candidates only, not committed or scheduled. See [`rfcs/README.md`](rfcs/README.md) for the process. Any new surface starts as experimental.
+
+- **[RFC 0001: Remote-stable project identity](rfcs/0001-remote-stable-project-identity.md)**: identify projects by normalized Git remote (with override and path fallback) and let clones of the same repository share verified knowledge, with evidence re-checked per clone.
+- **[RFC 0002: Streamable HTTP MCP transport](rfcs/0002-streamable-http-transport.md)**: an opt-in, loopback-by-default HTTP listener in the workspace daemon with stdio/HTTP parity.
+- **[RFC 0003: Principals and token scopes](rfcs/0003-principals-and-token-scopes.md)**: CLI-issued tokens with `read`/`propose`/`write`/`review`/`admin` scopes, enforced at the tool-registry choke point; tokenless local stdio unchanged.
+- **[RFC 0004: Deterministic context packs](rfcs/0004-deterministic-context-packs.md)**: byte-identical, offline-verifiable JSON context packets for `{project, commit, query, role, budget}`.
+
 ## Long-term Vision (v2.0+)
 
 - **Distributed Project Knowledge**: Securely sharing project metadata across developer teams.

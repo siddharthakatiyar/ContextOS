@@ -1,0 +1,85 @@
+name: Bug report
+description: Report a problem so we can improve ContextOS.
+title: '[BUG] '
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please do not report security vulnerabilities here; follow the [security policy](https://github.com/siddharthakatiyar/ContextOS/blob/main/SECURITY.md) instead.
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what the bug is.
+    validations:
+      required: true
+  - type: input
+    id: contextos-version
+    attributes:
+      label: ContextOS version
+      description: Output of `contextos --version`.
+      placeholder: 1.3.1
+    validations:
+      required: true
+  - type: input
+    id: node-version
+    attributes:
+      label: Node.js version
+      description: Output of `node --version`. ContextOS requires Node.js >= 22.12.0.
+      placeholder: v22.12.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15.2, Ubuntu 24.04, Windows 11
+    validations:
+      required: true
+  - type: input
+    id: mcp-client
+    attributes:
+      label: MCP client
+      description: The agent or editor connected to ContextOS, with its version, or "CLI only".
+      placeholder: Claude Code, Cursor, Codex CLI, CLI only
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the project language and how the repository was registered.
+      placeholder: |
+        1. Register the repository with `contextos init` ...
+        2. Run `contextos ...`
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or trace
+      description: Run the command with `--verbose` or `--trace`, or include `contextos doctor` output. Remove secrets and private paths first.
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+    validations:
+      required: false

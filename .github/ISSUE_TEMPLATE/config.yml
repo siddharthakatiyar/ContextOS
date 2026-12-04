@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/siddharthakatiyar/ContextOS/blob/main/SECURITY.md
+    about: Please report vulnerabilities privately as described in the security policy, not in a public issue.
+  - name: Ask a question
+    url: https://github.com/siddharthakatiyar/ContextOS/discussions
+    about: Usage questions and help navigating the codebase belong in GitHub Discussions.

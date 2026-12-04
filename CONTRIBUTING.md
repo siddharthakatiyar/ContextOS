@@ -33,4 +33,4 @@ For documentation, check out the `docs/` Next.js application.
 
 ## Questions?
 
-Reach out to the maintainer on X [@siddharthakat25](https://x.com/siddharthakat25) or open a discussion if you need help navigating the codebase!
+See [SUPPORT.md](SUPPORT.md) for where to ask questions, report bugs and report security issues. You can also reach out to the maintainer on X [@siddharthakat25](https://x.com/siddharthakat25) or open a discussion if you need help navigating the codebase!

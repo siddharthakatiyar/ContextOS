@@ -23,6 +23,10 @@ This project follows Semantic Versioning and Keep a Changelog.
 - Rewrite the `ctx_execute`, `ctx_maintain`, `ctx_review`, `ctx_forget`, `ctx_unlink`, `ctx_remember`, `reindex_context` and status tool descriptions to state their real limits, and point `ctx_read_file` at `ctx_symbol` instead of the legacy `get_symbol`.
 
 - Stop running the packed-install smoke test on Windows in CI and the release workflow to save Actions minutes; Linux and macOS remain covered.
+- Replace the Markdown issue templates with GitHub issue forms. Bug reports now ask for the ContextOS, Node.js and OS versions, the MCP client, steps, expected and actual behavior, and logs. Blank issues are disabled and security reports are directed to SECURITY.md.
+- Add Dependabot version updates for npm (root and the `docs` workspace) and GitHub Actions: weekly, minor and patch grouped, at most five open pull requests.
+- Add SUPPORT.md describing where to ask questions, file bugs and report vulnerabilities, linked from CONTRIBUTING.md.
+- Add an RFC process in `rfcs/` and four draft RFCs (remote-stable project identity, Streamable HTTP transport, principals and token scopes, deterministic context packs), listed under "Proposed" in ROADMAP.md pending maintainer review.
 
 ## [1.3.1] - 2026-12-02
 
