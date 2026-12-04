@@ -156,7 +156,9 @@ function relativePath(root: string, absolutePath: string): string | null {
  */
 export function createIndexIgnore(
   rootInput: string,
-  configuredPatterns: readonly string[] = []
+  configuredPatterns: readonly string[] = [],
+  /** Root ignore file contents to use instead of reading them from disk (commit-pinned views). */
+  rootIgnoreFiles?: { gitignore?: string; contextosignore?: string }
 ): IndexIgnore {
   const lexicalRoot = path.resolve(rootInput);
   const root = canonicalPathForComparison(lexicalRoot);
@@ -164,8 +166,17 @@ export function createIndexIgnore(
   addPatterns(safety, SAFETY_IGNORE_PATTERNS, 'built-in safety rules');
 
   const user = ignore();
-  const gitignore = readRootIgnoreFile(root, '.gitignore');
-  const contextosignore = readRootIgnoreFile(root, '.contextosignore');
+  const fromText = (text: string | undefined): string[] =>
+    (text ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.trimEnd())
+      .filter((line) => line.length > 0);
+  const gitignore = rootIgnoreFiles
+    ? fromText(rootIgnoreFiles.gitignore)
+    : readRootIgnoreFile(root, '.gitignore');
+  const contextosignore = rootIgnoreFiles
+    ? fromText(rootIgnoreFiles.contextosignore)
+    : readRootIgnoreFile(root, '.contextosignore');
   addPatterns(user, gitignore, path.join(root, '.gitignore'));
   addPatterns(user, contextosignore, path.join(root, '.contextosignore'));
 

@@ -1,5 +1,9 @@
 # Upgrading ContextOS
 
+## Unreleased (commit-pinned views, experimental)
+
+No migration. Commit-pinned views are opt-in (`contextos commit index <rev>`) and stored in a new `projects/<id>/commits/<sha>/index.db`, separate from branch and worktree views, so existing indexes, the registry and knowledge are untouched. Older versions ignore the directory. To free the space, run `contextos commit remove <rev>` or delete the `commits/` directory; they are rebuildable from Git.
+
 ## Unreleased (byte-stable output)
 
 No migration. Two small, intentional output differences: `get_context` ranking uses recency relative to the newest candidate chunk rather than the current time, so results can order slightly differently than before (and no longer drift with the clock), and the JSON emitted by `ctx_*` tools now has alphabetically sorted keys. Tool input schemas are unchanged and the JSON content is the same; only key order differs, so clients that parse JSON are unaffected. To also make results independent of feedback and session history, set `deterministicOutput: true`; see [docs/DETERMINISM.md](docs/DETERMINISM.md).
