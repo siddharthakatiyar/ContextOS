@@ -28,6 +28,7 @@ export const commandRegistry: readonly (() => Promise<Command>)[] = [
   () => import('./commands/repo.js').then((m) => m.repoCommand),
   () => import('./commands/group.js').then((m) => m.groupCommand),
   () => import('./commands/worktree.js').then((m) => m.worktreeCommand),
+  () => import('./commands/tools.js').then((m) => m.toolsCommand),
   () => import('./commands/commit.js').then((m) => m.commitCommand),
   () => import('./commands/pack.js').then((m) => m.packCommand)
 ];

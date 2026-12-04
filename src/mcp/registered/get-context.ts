@@ -1,3 +1,4 @@
+import { buildLinkScope } from '../../core/knowledge/link-scope.js';
 import { knowledgeEnvironment } from '../../core/knowledge/session-context.js';
 import { canonicalize } from '../../utils/canonical-json.js';
 import { prepareFactForContext } from '../../core/knowledge/presentation.js';
@@ -73,16 +74,34 @@ export default function register(c: WorkspaceToolContext): void {
           branch: args.branch,
           allWorktrees: args.all_worktrees
         });
+        const cacheable = !args.layers.includes('session');
+        const linked =
+          cacheable && args.layers.includes('repo') && !args.include_stale
+            ? buildLinkScope(
+                scope.sources,
+                (id) => runtime.registry.linkGroupProjectIds(id),
+                scope.activeRepoId
+              )
+            : undefined;
+        const portableIds = (store: ReturnType<typeof graph>) => {
+          if (!linked || linked.projectIds.length === linked.own.length) return [];
+          store.setTaskContext(args.task_id);
+          return store.portableFactIds({ linked, viewIds: scope.repoIds });
+        };
         const knowledgeGraph = graph();
         let graphRevision: number;
+        let portableState: string[];
         try {
           knowledgeGraph.pruneInvalid({ viewIds: scope.repoIds });
           graphRevision = knowledgeGraph.revision();
+          portableState = portableIds(knowledgeGraph);
         } finally {
           knowledgeGraph.close();
         }
         const key = JSON.stringify([
           graphRevision,
+          // Portable evidence can change independently of graph and index revisions.
+          portableState,
           args.task_id ?? knowledgeEnvironment().CONTEXTOS_TASK_ID,
           args,
           scope.repoIds,
@@ -90,10 +109,9 @@ export default function register(c: WorkspaceToolContext): void {
           runtime.registry.revision(),
           scope.sources.map((s) => s.generation)
         ]);
-        const cached = cache.get(key);
+        const cached = cacheable ? cache.get(key) : undefined;
         if (
           cached &&
-          !args.layers.includes('session') &&
           (cached.expiresAt === undefined || Date.now() < cached.expiresAt) &&
           Date.now() - cached.at < 30_000
         ) {
@@ -198,10 +216,14 @@ export default function register(c: WorkspaceToolContext): void {
             'All selected views changed or became unavailable during retrieval; refresh and retry.',
             result.unavailableSources ?? []
           );
+        let portableStateUnchanged = true;
         if (args.layers.includes('repo')) {
           const rankingGraph = graph();
           rankingGraph.setTaskContext(args.task_id);
           try {
+            // Retrieval awaits source and session work. Avoid caching under outdated evidence state.
+            portableStateUnchanged =
+              JSON.stringify(portableIds(rankingGraph)) === JSON.stringify(portableState);
             rankSavedKnowledge(result, runtime, rankingGraph, legacyFacts, {
               includeProposed: !!args.include_proposed,
               includeStale: args.include_stale
@@ -348,12 +370,14 @@ export default function register(c: WorkspaceToolContext): void {
           const expiry = (r as { expiresAt?: number | null }).expiresAt;
           return expiry == null ? [] : [expiry];
         });
-        cache.set(key, {
-          at: Date.now(),
-          result: output,
-          expiresAt: Math.min(Infinity, ...expiries)
-        });
-        while (cache.size > 8) cache.delete(cache.keys().next().value!);
+        if (cacheable && portableStateUnchanged) {
+          cache.set(key, {
+            at: Date.now(),
+            result: output,
+            expiresAt: Math.min(Infinity, ...expiries)
+          });
+          while (cache.size > 8) cache.delete(cache.keys().next().value!);
+        }
         return output;
       } catch (error) {
         if (error instanceof ReadinessChangedError) throw error;
