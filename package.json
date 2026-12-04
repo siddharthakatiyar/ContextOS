@@ -68,7 +68,7 @@
     "ignore": "7.0.9",
     "js-yaml": "4.3.2",
     "minimatch": "^11.0.1",
-    "ora": "^9.4.0",
+    "ora": "^10.0.0",
     "sqlite-vec": "^0.1.9",
     "tree-sitter-wasms": "^0.1.13",
     "update-notifier": "^7.3.1",
