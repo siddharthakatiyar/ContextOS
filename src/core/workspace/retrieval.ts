@@ -14,6 +14,7 @@ import { detectIntent } from '../retrieval/intent-detector.js';
 import { WorkspaceRuntime } from './runtime.js';
 import type { RepositorySource, RetrievalScope } from './registry.js';
 import { GraphStore } from '../knowledge/graph-store.js';
+import { buildLinkScope } from '../knowledge/link-scope.js';
 import { learnRetrievedImports } from '../knowledge/import-learning.js';
 import { parseRef } from './identity.js';
 import { entityRef } from './identity.js';
@@ -211,18 +212,24 @@ export async function retrieveWorkspace(
         }
         frontier = next;
       }
+      const linked = buildLinkScope(
+        scope.sources,
+        (projectId) => runtime.registry.linkGroupProjectIds(projectId),
+        scope.activeRepoId
+      );
       const facts = graph.searchFacts(prompt, {
         viewIds: permitted,
-        projectIds: [...new Set(scope.sources.map((view) => view.projectId))],
+        projectIds: linked.projectIds,
         groupId: scope.groupId ?? scope.workspaceId,
         includeStale: opts.includeStale,
-        limit: 5
+        limit: 5,
+        linked
       });
       for (const fact of facts) {
         if (opts.includeProposed === false && fact.status === 'proposed') continue;
         const source =
           fact.provenance === 'user' && fact.scope === 'project'
-            ? scope.sources.find((view) => view.projectId === fact.scopeId)
+            ? scope.sources.find((view) => view.repoId === linked.anchors[fact.scopeId])
             : fact.provenance === 'user' && fact.scope === 'group'
               ? (scope.sources.find((view) => view.repoId === scope.activeRepoId) ??
                 scope.sources[0])

@@ -1,4 +1,5 @@
-import { GraphStore, type Evidence } from './graph-store.js';
+import { GraphStore, type Evidence, type VerifiedFact } from './graph-store.js';
+import { buildLinkScope, dedupeLinkedFacts, linkedFactKey, type LinkScope } from './link-scope.js';
 import Database from 'better-sqlite3';
 import { openGraphDatabase } from './graph-database.js';
 import fs from 'node:fs';
@@ -18,6 +19,8 @@ export interface KnowledgeReviewOptions {
   cwd?: string;
   home?: string;
   reviewer?: string;
+  /** Show linked-clone facts whose evidence fails the reader's portable check. */
+  includeStale?: boolean;
 }
 export interface KnowledgeRecord extends KnowledgeMetadata {
   id: string;
@@ -66,9 +69,14 @@ function resolveScope(
 }
 
 /** Open only existing databases; an existing graph file may still need schema initialization. */
-function withRecords<T>(options: KnowledgeReviewOptions, action: (rows: LocatedRecord[]) => T): T {
+function withRecords<T>(
+  options: KnowledgeReviewOptions,
+  action: (rows: LocatedRecord[]) => T,
+  expandLinks = false
+): T {
   const connections: Database.Database[] = [];
   let registry: WorkspaceRegistry | undefined;
+  let portable: GraphStore | undefined;
   try {
     const scope =
       options.scope && 'sources' in options.scope
@@ -78,6 +86,37 @@ function withRecords<T>(options: KnowledgeReviewOptions, action: (rows: LocatedR
             return resolveScope(options, registry);
           })();
     const rows: LocatedRecord[] = [];
+    // Link-group expansion (RFC 0001) is lazy: no registry is opened unless a project-scope
+    // user fact owned by a project outside the selection exists in the graph.
+    let linkScope: LinkScope | undefined;
+    const home = options.home ?? getContextOSHome();
+    const linked = (): LinkScope => {
+      registry ??= new WorkspaceRegistry(home);
+      return (linkScope ??= buildLinkScope(
+        scope.sources,
+        (projectId) => registry!.linkGroupProjectIds(projectId),
+        scope.activeRepoId
+      ));
+    };
+    const crossCloneVisible = (payload: Record<string, unknown>): boolean => {
+      const evidence = (payload.evidence as unknown[]) ?? [];
+      if (!evidence.length) return true;
+      portable ??= new GraphStore({
+        home,
+        readonly: true,
+        resolve: (id) => {
+          const source = registry!.resolve(id);
+          const db = new Database(source.dbPath, { readonly: true, fileMustExist: true });
+          connections.push(db);
+          return { source, db };
+        }
+      });
+      return portable.crossCloneVisible(
+        payload as unknown as VerifiedFact,
+        { linked: linked(), viewIds: scope.repoIds },
+        options.includeStale
+      );
+    };
     const open = (file: string, graph = false) => {
       if (!fs.existsSync(file)) return undefined;
       const db = graph ? openGraphDatabase(file) : new Database(file, { fileMustExist: true });
@@ -103,9 +142,20 @@ function withRecords<T>(options: KnowledgeReviewOptions, action: (rows: LocatedR
             ...new Set(payload.evidence.map((e: { viewId: string }) => e.viewId))
           ];
           const userScope = payload.provenance === 'user';
+          const projectOwn =
+            userScope &&
+            payload.scope === 'project' &&
+            scope.sources.some((s) => s.projectId === payload.scopeId);
+          const projectLinked =
+            expandLinks &&
+            !projectOwn &&
+            userScope &&
+            payload.scope === 'project' &&
+            linked().anchors[payload.scopeId] !== undefined &&
+            crossCloneVisible(payload);
           const inScope =
             userScope && payload.scope === 'project'
-              ? scope.sources.some((s) => s.projectId === payload.scopeId)
+              ? projectOwn || projectLinked
               : userScope && payload.scope === 'group'
                 ? (scope.groupId ?? scope.workspaceId) === payload.scopeId ||
                   ('reviewGroupIds' in scope &&
@@ -195,8 +245,30 @@ function withRecords<T>(options: KnowledgeReviewOptions, action: (rows: LocatedR
         });
       }
     }
-    return action(rows);
+    const deduped =
+      expandLinks && linkScope?.groups.length
+        ? dedupeLinkedFacts(
+            rows,
+            ({ record }) => ({
+              key: linkedFactKey({
+                content: record.content ?? '',
+                namespace: record.namespace,
+                identityKey: record.payload?.identityKey as string | undefined,
+                author: record.author
+              }),
+              scopeId: record.scopeId,
+              updatedAt: record.updatedAt ?? 0,
+              eligible:
+                record.kind === 'fact' &&
+                record.scope === 'project' &&
+                record.payload?.provenance === 'user'
+            }),
+            linkScope
+          )
+        : rows;
+    return action(deduped);
   } finally {
+    portable?.close();
     for (const db of connections) db.close();
     registry?.close();
   }
@@ -211,16 +283,19 @@ export function listKnowledge(
     author?: string;
   } = {}
 ): KnowledgeRecord[] {
-  return withRecords(options, (rows) =>
-    rows
-      .map((r) => r.record)
-      .filter(
-        (r) =>
-          (options.includeExpired || r.expiresAt == null || r.expiresAt > Date.now()) &&
-          (options.status === undefined || r.status === options.status) &&
-          (options.taskId === undefined || r.taskId === options.taskId) &&
-          (options.author === undefined || r.author === options.author)
-      )
+  return withRecords(
+    options,
+    (rows) =>
+      rows
+        .map((r) => r.record)
+        .filter(
+          (r) =>
+            (options.includeExpired || r.expiresAt == null || r.expiresAt > Date.now()) &&
+            (options.status === undefined || r.status === options.status) &&
+            (options.taskId === undefined || r.taskId === options.taskId) &&
+            (options.author === undefined || r.author === options.author)
+        ),
+    true
   );
 }
 

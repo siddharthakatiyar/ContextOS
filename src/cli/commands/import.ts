@@ -26,10 +26,21 @@ function canonicalImportPath(input: string): string {
   return path.join(fs.realpathSync(ancestor), ...missing);
 }
 
+function dbLocal(db: import('better-sqlite3').Database): string | undefined {
+  return (
+    db.prepare("SELECT value FROM repository_metadata WHERE key='repo_id'").get() as
+      { value: string } | undefined
+  )?.value;
+}
+
 export const importCommand = new Command('import')
   .description('Import a ContextOS graph from a JSON file')
   .argument('<infile>', 'Input JSON file path')
-  .action(async (infile: string) => {
+  .option(
+    '--by-identity',
+    'Match the export to this project by its canonical identity and import only evidence-free project decisions (experimental)'
+  )
+  .action(async (infile: string, opts: { byIdentity?: boolean }) => {
     const db = new DB();
     const spinner = ora('Importing graph data...').start();
 
@@ -42,6 +53,39 @@ export const importCommand = new Command('import')
       const fileData = fs.readFileSync(inPath, 'utf8');
       const importData = JSON.parse(fileData);
 
+      if (opts.byIdentity && importData?.data) {
+        const destination = dbLocal(db.getInstance());
+        if (destination && importData.repository?.repo_id !== destination) {
+          const result = withTransferGraph(
+            destination,
+            (graph, registry) => {
+              const project = registry.resolve(destination).projectId;
+              const identity = registry.projectIdentity(project);
+              const incoming = importData.projectIdentity as { canonical?: unknown } | undefined;
+              if (
+                identity.kind === 'local' ||
+                typeof incoming?.canonical !== 'string' ||
+                incoming.canonical !== identity.canonical
+              )
+                throw new Error(
+                  'The export has no project identity matching this project (remote or override identity required). Use `contextos project identity` and `contextos project identity set` to align them.'
+                );
+              const facts = importData.data.knowledge?.facts;
+              if (facts !== undefined && !Array.isArray(facts))
+                throw new Error('Invalid exported knowledge facts.');
+              return graph.importFactsByIdentity(facts ?? [], {
+                projectId: project,
+                viewId: destination
+              });
+            },
+            db.getInstance()
+          );
+          spinner.succeed(
+            `Imported ${result?.imported ?? 0} evidence-free project decision(s) by identity; skipped ${result?.skipped ?? 0} evidence-bearing or non-project record(s) from ${chalk.green(infile)}`
+          );
+          return;
+        }
+      }
       if (
         !importData?.data ||
         !['files', 'chunks', 'relationships'].every(

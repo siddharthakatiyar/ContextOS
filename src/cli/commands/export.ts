@@ -27,14 +27,28 @@ export const exportCommand = new Command('export')
         dbInstance.prepare("SELECT value FROM repository_metadata WHERE key='repo_id'").get() as
           { value: string } | undefined
       )?.value;
-      const knowledge = withTransferGraph(
+      const exported = withTransferGraph(
         repoId,
-        (graph) => graph.exportKnowledge([repoId!]),
+        (graph, registry) => {
+          // Portable project identity lets `import --by-identity` match another clone (RFC 0001).
+          let projectIdentity: { canonical: string; kind: string } | undefined;
+          try {
+            const { canonical, kind } = registry.projectIdentity(
+              registry.resolve(repoId!).projectId
+            );
+            projectIdentity = { canonical, kind };
+          } catch {
+            /* identity is additive; export without it */
+          }
+          return { knowledge: graph.exportKnowledge([repoId!]), projectIdentity };
+        },
         dbInstance
       );
+      const knowledge = exported?.knowledge;
       const exportData = {
         version: getPackageVersion(),
         exportedAt: Date.now(),
+        ...(exported?.projectIdentity ? { projectIdentity: exported.projectIdentity } : {}),
         repository: Object.fromEntries(
           (
             dbInstance.prepare('SELECT key, value FROM repository_metadata').all() as {
