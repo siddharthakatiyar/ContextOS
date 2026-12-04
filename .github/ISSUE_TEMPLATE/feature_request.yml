@@ -4,6 +4,10 @@ title: '[FEATURE] '
 labels:
   - enhancement
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Larger changes to public surfaces (CLI, MCP tools, configuration, storage or identity) go through an RFC; see [rfcs/README.md](https://github.com/siddharthakatiyar/ContextOS/blob/main/rfcs/README.md).
   - type: textarea
     id: problem
     attributes:
