@@ -22,11 +22,12 @@ Add a context-pack operation that takes `{ project, commit, query, role, budget 
   - **Session state:** `executeGetContext` replaces chunks already sent in this session with `(sent earlier, unchanged)` through `SentRegistry`.
   - **Optional embeddings:** embedding fusion (`applyEmbeddingFusion` path in `retrieval/index.ts`) uses a local ONNX model. Whether its float results are bit-identical across CPUs and runtime builds is **unverified**.
   - **Readiness and visibility:** results can be `partial` with `unavailableSources`. Knowledge visibility depends on expiry time and task ID (`knowledgeIsVisible`, `src/core/knowledge/write-context.ts`).
-  - **Tokenizer fallback:** `src/utils/tokens.ts` uses `gpt-tokenizer` when it loads and a heuristic otherwise.
+  - **Compile output is not a source slice (`compressor.ts`).** `toStub` emits `<signature> — <path>:<lines>` text with `summary: '[stub]'`; `toStubOrSnippet` emits the first line plus up to 15 query-matching lines and a `// [...truncated]` marker; `stripComments` and `minifyConfigContent` rewrite `full`-tier content (comment removal, JSON minification, YAML whitespace). None of these is a literal byte range of the blob.
+- **Tokenizer fallback:** `src/utils/tokens.ts` uses `gpt-tokenizer` when it loads and a heuristic otherwise.
   - **Working tree, not commit:** views index the checkout as it is on disk, including uncommitted changes. A view records `head` and a per-view `generation` (`repositories` table, `src/core/workspace/registry.ts`).
 - Chunks store `start_line`, `end_line` and a content `hash`, not byte offsets (`chunks` table, `src/core/storage/schema.ts`).
 - Evidence records `{ ref, viewId, projectId, file, fileHash, chunkHash, generation }` (`Evidence`, `src/core/knowledge/graph-store.ts`).
-- `canonicalJson` (`src/core/maintenance/token.ts`) already produces sorted-key JSON for digests.
+- `canonicalJson` (`src/core/maintenance/token.ts`) already produces sorted-key JSON for digests. It does **not** omit `undefined` properties: `JSON.stringify(undefined)` returns `undefined`, which the template string renders as the text `undefined`, so `{ a: undefined }` serializes as `{"a":undefined}`. Packs must reuse it only after dropping `undefined` properties (or a pack-specific copy must do so), and the validator must reject non-JSON values such as `undefined`, `NaN` and `Infinity`.
 
 ### Why
 
@@ -78,6 +79,7 @@ Packs call the existing pipeline with a `deterministic` profile:
 | Learned-link and feedback writes            | suppressed: packs are read-only                                                              |
 | Ranking ties                                | broken by `(score desc, path asc, startByte asc, chunkHash asc)`                             |
 | Floating-point scores                       | rounded to a fixed precision (e.g. 1e-9) before sorting and stored as integers in the packet |
+| Chunk rendering                             | `verbatim`: no `stripComments`, no config minification, no mini-snippets (see Item tiers)    |
 
 The profile is a parameter of `RetrievalEngine.retrieve` and `compile`, not a fork of them, so improvements to ranking reach packs. Every change to the profile's effective behaviour bumps `engine.ranker`.
 
@@ -114,20 +116,37 @@ The profile is a parameter of `RetrievalEngine.retrieve` and `compile`, not a fo
 }
 ```
 
-- The packet is serialized with `canonicalJson`: sorted keys, no insignificant whitespace, UTF-8, arrays in the order above. It contains no timestamps, latencies, session IDs or absolute paths.
+- The packet is serialized with `canonicalJson` after `undefined` properties are removed (see Current behaviour): sorted keys, no insignificant whitespace, UTF-8, arrays in the order above. It contains no timestamps, latencies, session IDs or absolute paths.
 - `range.startByte` and `endByte` are computed at pack time from the blob content and the chunk's line range, because byte offsets are not stored today. Whether to add them to the `chunks` table is an implementation choice.
-- `content` can be omitted (`include.content: false`) to produce a reference-only packet.
+- `content` can be omitted (`include.content: false`) to produce a reference-only packet; `budget.used` does not change (see Item tiers). `tier` is `full` or `ref`, never the compiler's `stub`.
 - `reason.signals` uses the signal names already produced for `explain` output, so it is not a new vocabulary.
 - Facts and links are included only if they are `verified`, visible at project or group scope, and **every** evidence item matches the commit: the blob at `path` in `commit` has SHA-256 `fileSha256` and contains a chunk with `chunkHash`. Records that fail are counted in `omitted.byReason.evidence`.
+
+### Item tiers and what `pack verify` checks
+
+Because compile output is not a literal source slice (see Motivation), a pack never embeds compiler-rendered text as `content`. Every item has one of two tiers, chosen by the deterministic profile's own selection step (rank order, then the budget), not by `compressChunks`:
+
+- **`full`**: the chunk's complete verbatim range. `content`, when present, is exactly the blob bytes `[startByte, endByte)`, decoded as UTF-8. `pack verify` checks byte equality. The profile bypasses `stripComments`, `minifyConfigContent`, mini-snippets and the `(sent earlier, unchanged)` substitution.
+- **`ref`**: a reference with no `content` field: `path`, `range`, `blob`, `fileSha256`, `chunkHash` and optional `symbol`. It stands in where a stub would. `pack verify` checks only that the path resolves to the blob at the commit, the hashes match, and the range lies within the blob. The human-readable stub label (`signature — path:lines`) is derived on demand by consumers and is not part of the packet.
+
+Both tiers carry range and hashes, so a reference-only packet (`include.content: false`) is the same packet with `content` stripped from `full` items. It differs only in size, not in item selection or `budget.used`.
+
+**`budget.used`** is defined independently of `include.content` and of what is serialized: it is the exact-tokenizer count of the concatenation, in item order, of
+
+1. for each `full` item, `<path>:<startLine>-<endLine>\n` followed by the blob bytes of its range and a newline (read from the blob when `content` is absent);
+2. for each `ref` item, the single line `<path>:<startLine>-<endLine> <symbol or "-">\n`;
+3. for each fact and link, its `content` text (facts) or `<source> <type> <target>` (links), each followed by a newline.
+
+This string is the `contextos.pack.render/v1` text, specified once in the schema documentation and implemented by one function shared by `pack` and `pack verify`. `budget.used` must be ≤ `budget.tokens`. With `include.content: false` the value is unchanged, because the budget bounds what a consumer would read after resolving the references, not the size of the JSON file. Selection uses this same count when filling the budget, so the profile never needs to trim rendered text afterwards.
 
 ### Offline validation
 
 `contextos pack verify <packet.json> [--repo <path>]` needs only Git and the packet:
 
 1. Validate the schema version and recompute `digest`.
-2. For each item, read `git cat-file blob <blob>`, check that `path` at `commit` resolves to `blob`, check `fileSha256`, and check that the byte range lies within the blob and its bytes equal `content` when present.
+2. For each item, read `git cat-file blob <blob>`, check that `path` at `commit` resolves to `blob`, check `fileSha256`, and check that the byte range lies within the blob. For `full` items the range's bytes must equal `content` when `content` is present. `ref` items are verified for bounds and hashes only.
 3. For each fact or link, check every evidence entry against `commit` in the same way.
-4. Check that `budget.used` equals the exact-tokenizer count of the rendered items and is ≤ `budget.tokens`.
+4. Recompute `budget.used` from the `contextos.pack.render/v1` text defined above (reading range bytes from the blobs, so reference-only packets verify too) and check that it equals the stored value and is ≤ `budget.tokens`.
 
 It exits non-zero with a JSON report of failures. A small, dependency-light validator module is kept separate from the daemon so it can be reused in CI.
 
@@ -166,7 +185,7 @@ It exits non-zero with a JSON report of failures. A small, dependency-light vali
 - **Clock independence:** run with a faked clock years ahead; packets are unchanged.
 - **Order independence:** shuffle candidate order before ranking; packets are unchanged.
 - **Cross-platform:** CI computes packet digests on Linux and macOS for the same fixture and compares them (commit-pinned mode, or a HEAD-view fixture with normalized `index` fields).
-- **Validator mutation tests:** flipping a content byte, changing a blob ID, changing a range, editing a fact's evidence, or altering `budget.used` each make `pack verify` fail.
+- **Validator mutation tests:** flipping a content byte of a `full` item, changing a blob ID, changing a range, editing a fact's evidence, or altering `budget.used` each make `pack verify` fail. A `ref` item with a wrong hash or an out-of-bounds range fails; the same packet with `content` stripped keeps the same `budget.used` and still verifies. A fixture whose query would trigger comment stripping, JSON minification and a mini-snippet in `get_context` yields only verbatim `full` and content-free `ref` items.
 - **Evidence filter:** a fact whose evidence file changed after it was saved is excluded at the new commit and included at the old one.
 - **Acceptance:** golden and repeatability tests pass on CI; `get_context` benchmarks (`scripts/bench`) are unchanged.
 

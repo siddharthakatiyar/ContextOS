@@ -35,7 +35,7 @@ Guardrails: tokens are opt-in and stdio without a token is unchanged (9). There 
 
 ```
 Principal { id, name (unique), kind: 'user' | 'agent' | 'service', createdAt, disabledAt? }
-Token     { id, principalId, scopes[], binding?: { groupId?, projectIds? }, createdAt, expiresAt?, revokedAt?, lastUsedAt? }
+Token     { id, principalId, scopes[], binding?: { groupId?, projectIds?, linkGroups? }, createdAt, expiresAt?, revokedAt?, lastUsedAt? }
 ```
 
 - A token string is `ctx_<tokenId>_<secret>`, where `secret` is 32 random bytes in base64url. Only `sha256(secret)` is stored. Lookup uses `tokenId`, and comparison is constant-time.
@@ -46,7 +46,7 @@ Token     { id, principalId, scopes[], binding?: { groupId?, projectIds? }, crea
 ```
 contextos auth principal add <name> [--kind agent|user|service]
 contextos auth principal list | disable <name> | remove <name>
-contextos auth token issue <principal> --scope read,propose [--group <g>] [--project <p>...] [--expires 30d]
+contextos auth token issue <principal> --scope read,propose [--group <g>] [--project <p>...] [--link-group <identity>...] [--expires 30d]
 contextos auth token list [--principal <name>]
 contextos auth token revoke <tokenId>
 ```
@@ -71,21 +71,21 @@ There is no MCP tool for token or principal management, so an agent cannot raise
 2. `withWorkspaceContext(name, handler)` checks the policy for the session's principal before it runs `handler`. A tool without a policy entry is **denied** for token sessions (fail closed). The existing registry test that requires an annotation for every tool is extended to require a policy entry.
 3. The check runs before `runtime.withSnapshot`, so a denied call does not touch indexes or the graph.
 4. A denied call returns `isError: true` with `forbidden: <tool> requires scope <scope>` and is audited.
-5. For token sessions, tools that the principal can never call are disabled in `tools/list`, which saves agent tokens. Sessions without a token list every tool, as today.
+5. `tools/list` is **not filtered**: every session, with or without a token, lists the same tools, and scopes are enforced only on `tools/call`. The handshake proxy answers `tools/list` from the bundled `tool-catalog.json` before the daemon has seen `CONTEXTOS_TOKEN` or any connection (`handshake-proxy.ts` registers a `ListToolsRequestSchema` handler that returns `catalog.standard` or `catalog.legacy`, and connects to the daemon only on the first `tools/call`), so hiding tools would require forwarding `tools/list` to the daemon whenever a token is set and would make the stdio proxy start a daemon connection for a listing. The cost is that a restricted agent sees tools it cannot call and may waste a call on a `forbidden` error. Filtering can be added later as a separate, optional optimization.
 
 Handlers stay the security boundary for argument-level rules (path confinement, `ctx_execute` allowlists, evidence checks). Scopes add a coarse gate in front of them; they do not replace those checks.
 
 ### Bindings
 
-A token bound to a group or projects restricts scope resolution. The selected scope (`group`, `project`, `worktree`, `all_repos`, `all_worktrees` parameters, and RFC 0002 headers) is intersected with the binding, and a selection outside it is an error, not a silently narrowed result. Fact visibility uses the existing `FactAccess { projectIds, groupId }` (`src/core/knowledge/graph-store.ts`), filled from the binding. `ctx_read_file`, `ctx_expand` and `ctx_execute` resolve roots only within bound projects. Under RFC 0001, a binding covers linked clones only if it names their link group.
+A token bound to a group or projects restricts scope resolution. The selected scope (`group`, `project`, `worktree`, `all_repos`, `all_worktrees` parameters, and RFC 0002 headers) is intersected with the binding, and a selection outside it is an error, not a silently narrowed result. Fact visibility uses the existing `FactAccess { projectIds, groupId }` (`src/core/knowledge/graph-store.ts`), filled from the binding. `ctx_read_file`, `ctx_expand` and `ctx_execute` resolve roots only within bound projects. Under RFC 0001, a binding covers linked clones only if it names their link group in `linkGroups` (`--link-group <canonical identity key>`); `linkGroups` adds the group's member projects to the `projectIds` used for `FactAccess`.
 
 ### Write context and review
 
 - For an authenticated session, `author` is the principal name. A caller-supplied `author` is kept as `claimedAuthor` for display and never used for authorization. `model` and `task_id` remain caller-supplied descriptive labels.
 - A `principal` field (`{ id, name, kind }`) is added to knowledge metadata.
 - `review` scope replaces `CONTEXTOS_ALLOW_AGENT_REVIEW` for token sessions. For sessions without a token, the environment flag behaves as today.
-- `knowledge.review.requireDistinctReviewer` (default `false`): when `true`, a principal cannot accept its own proposals.
-- `propose`-only principals always produce `proposed` records, whatever `status` they request, in line with review mode.
+- `knowledge.requireDistinctReviewer` (boolean, default `false`): when `true`, a principal cannot accept its own proposals. It is a sibling of the existing boolean `knowledge.review` in `config.schema.json`, whose `knowledge` object has `additionalProperties: false`; nesting a key under `knowledge.review` would collide with that boolean. `config.schema.json` gains the new key.
+- **`propose`-only principals cannot escalate.** `resolveMcpKnowledgeWriteContext` (`write-context.ts`) lets `provenance: "user"` write `verified` and keeps a requested `status: "stale"` even in review mode, and `saveFact` applies the same rule. For a session whose scopes include `propose` but not `write`, the resolved status is forced to `proposed` **unconditionally**, whatever `status` and `provenance` the caller passes, and a requested `stale` is also coerced to `proposed`. Separately, `provenance: "user"` (a recorded user decision) requires `write` scope; a token without it is rejected with `forbidden`, not downgraded. The check sits in the write-context resolution for token sessions, after the scope gate, so that no handler path can reach the `user` branch with a propose-only principal.
 
 ### Maintenance policy
 
@@ -97,7 +97,7 @@ A token bound to a group or projects restricts scope resolution. The selected sc
 
 - **No token:** identical to today. The session has an implicit `local` principal with all scopes, the current `CONTEXTOS_ALLOW_AGENT_REVIEW` gate and self-declared attribution. No policy check runs, and `tools/list` is unchanged.
 - **Optional token:** if `CONTEXTOS_TOKEN` is set for `contextos serve`, the proxy forwards it in the setup header, and the daemon authenticates it and applies its scopes. This lets a user run an agent locally with reduced rights. The token is not in the `captureSessionEnvironment` allowlist; it travels as a separate setup field and is never stored as session environment.
-- **HTTP (RFC 0002):** the loopback `http-token` maps to the `local` principal. Non-loopback listeners accept principal tokens only.
+- **HTTP (RFC 0002):** the loopback `http-token` maps to the `local` principal **only when the listener is not remotely exposed**. A listener with a non-loopback bind, or a loopback bind behind a proxy (`trustProxy: true`, non-empty `allowedHosts`, or a non-loopback `allowedOrigins`), is remotely exposed: it requires `allowRemote: true`, accepts principal tokens only, and has no implicit full-privilege token.
 
 ### Audit
 
@@ -116,14 +116,14 @@ Every audit line gains `principal`, `tokenId`, `transport` (`stdio` or `http`) a
   CREATE TABLE auth_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   ```
 
-- `principal` and `claimedAuthor` are additive fields in the JSON `payload` of `verified_links` and `verified_facts`. Whether 1.3.x preserves unknown payload fields when it rewrites a record is **unverified**. If it does not, a downgrade loses only the new attribution fields, and the implementation must confirm this before acceptance.
+- `principal` and `claimedAuthor` are additive fields in the JSON `payload` of `verified_links` and `verified_facts`. **1.3.x does not preserve them across a rewrite (verified in the code).** Reads keep unknown fields (`decode` spreads the parsed payload), but `saveLink` and `saveFact` in `graph-store.ts` build the stored object from known fields only (`...this.metadata(input)`, `id`, `source`, `target`, … `evidence`, `createdAt`, `updatedAt`) and upsert it over the existing payload (`ON CONFLICT(identity) DO UPDATE SET payload=excluded.payload`). A 1.3.x install that re-saves a record, for example a repeated `ctx_link` or `ctx_remember` with the same identity, drops `principal` and `claimedAuthor` from that record. Status-only changes go through `saveMetadata` (columns) and keep the payload. Downgrade plan: attribution is also recorded in the audit log and, for the column-backed `author` field, in the existing `author` column (set to the principal name), so a downgrade loses at most the structured `principal`/`claimedAuthor` fields on re-saved records and never evidence or content. A test writes a record with 1.4+, rewrites it with the 1.3.x code path, and asserts that evidence, content, status and `author` survive.
 - Per-view `knowledge_facts` gains a nullable `principal_id` column through the existing additive `migrateKnowledgeColumns` pattern (`write-context.ts`).
 - When `auth.db` does not exist, behaviour is today's. It is created by the first `contextos auth` command.
 
 ## Compatibility & stability
 
 - With no `auth.db` and no token, there is no behaviour change, no new prompt and no `tools/list` change.
-- `contextos auth …`, `CONTEXTOS_TOKEN`, `knowledge.review.requireDistinctReviewer` and the scope names are experimental until stabilized.
+- `contextos auth …`, `CONTEXTOS_TOKEN`, `knowledge.requireDistinctReviewer` and the scope names are experimental until stabilized.
 - `CONTEXTOS_ALLOW_AGENT_REVIEW` keeps working for tokenless sessions. Deprecating it would need a major version and is not proposed.
 - UPGRADING.md documents how to move from the daemon-wide review flag to a `review`-scoped token.
 
@@ -131,7 +131,7 @@ Every audit line gains `principal`, `tokenId`, `transport` (`stdio` or `http`) a
 
 - **Root of trust:** the local OS user, who owns `auth.db` and the CLI. This RFC does not protect against malware running as that user, which can already read the user's repositories.
 - **Protects against:** other users on a network or host (with RFC 0002), over-privileged agents, self-review, and forged attribution in authenticated sessions.
-- **Token handling:** hashed at rest; shown once; never logged; redacted from errors and audit lines; constant-time comparison; optional expiry; immediate revocation, checked on every call and not cached per session.
+- **Token handling:** hashed at rest; shown once; never logged; redacted from errors and audit lines; constant-time comparison; optional expiry; immediate revocation, checked on every call and not cached per session. For HTTP, each `Mcp-Session-Id` is bound to the `principalId` and `tokenId` that created it (RFC 0002); a request on that session with a different token gets 401 or 403, and a revoked, expired or disabled token ends the session.
 - **Fail closed:** unknown tools, unknown `ctx_maintain` actions and malformed bindings are denied for token sessions.
 - **Scope of `admin`:** `ctx_execute` runs commands on the daemon host, so it requires `admin`. Remote `admin` tokens should be rare, and documentation will say so.
 
@@ -142,7 +142,11 @@ Every audit line gains `principal`, `tokenId`, `transport` (`stdio` or `http`) a
 - **Bindings:** a project-bound token cannot select another project, read files outside it, or see facts outside its `FactAccess`.
 - **Attribution:** an authenticated write with `author: "someone-else"` stores the principal and `claimedAuthor`. Self-review is refused when `requireDistinctReviewer` is set.
 - **Confirmation tokens:** a preview by principal A cannot be confirmed by principal B.
-- **Revocation:** a revoked token fails on the next call of an open session.
+- **Revocation:** a revoked token fails on the next call of an open session, over stdio and over HTTP.
+- **Session binding:** an HTTP session ID presented with another principal's valid token is rejected (401/403) and leaves the session usable by its owner.
+- **Escalation:** a `propose`-only token writing with `status: "verified"`, `status: "stale"` or `provenance: "user"` produces a `proposed` record or is rejected, never a `verified` record.
+- **Proxied exposure:** with `trustProxy` or `allowedHosts` set, the implicit local token is refused and only principal tokens work.
+- **`tools/list`:** identical for every session; a denied `tools/call` returns `forbidden`.
 - **No-token parity:** the full existing MCP test suite passes unchanged without `auth.db`, and `tools/list` output is identical.
 - **Audit:** denied calls and token lifecycle events are recorded without secrets.
 
@@ -157,6 +161,5 @@ Every audit line gains `principal`, `tokenId`, `transport` (`stdio` or `http`) a
 
 1. Under `read` scope, should `get_context` still record deterministic learned links and implicit feedback (its annotation is additive), or run with those writes suppressed?
 2. Should `ctx_execute` get its own `execute` scope rather than sitting under `admin`?
-3. Should tools a principal cannot call be hidden from `tools/list`, or listed and refused, to keep the catalog identical across sessions?
-4. Should `auth.db` be per user (proposed) or allow a system-wide service installation for shared hosts?
-5. Should `requireDistinctReviewer` default to `true` when at least one principal exists?
+3. Should `auth.db` be per user (proposed) or allow a system-wide service installation for shared hosts?
+4. Should `requireDistinctReviewer` default to `true` when at least one principal exists?
