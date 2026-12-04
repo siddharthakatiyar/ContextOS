@@ -17,8 +17,17 @@ This project follows Semantic Versioning and Keep a Changelog.
 - `repoScriptsAllowed` now requires an explicit `execAllowRepoScripts: true` instead of anything other than `false`.
 - Document in SECURITY.md that maintenance confirmation tokens are not human authentication, that reads are confined but not filtered, and which git configuration hostile repositories can abuse.
 
+### Added
+
+- **Experimental:** remote-stable project identity (RFC 0001, part 1). Each project now records an identity: a user override, else the normalized URL of its Git remote, else the path hash it has always used. New commands `contextos project identity [project]`, `project identity set|unset`, `project link <project> <other>` and `project unlink <project>`, and `--link` on `contextos init` and `contextos project add`, let you link clones of the same repository. Linking only records the relationship in this release; cross-clone knowledge sharing is a follow-up, and nothing changes for a project you do not link.
+- **Experimental:** `identity.autoLink` (global config only, default `false`) and `identity.remote` (global or per-project config, default `origin`). `identity.*` in a repository's `.contextos/config.json` is ignored with a warning.
+- A second clone whose directory name collides with a project of the same remote identity is registered as `<name>-2` instead of failing, and `init`, `project add` and `status` print a `project link` hint. Explicit `--name` collisions and collisions between unrelated repositories still fail.
+- `ctx_scope` now reports `identity: { canonical, kind, linkGroup, linkedProjects }` for each project (additive).
+- Remote URLs are normalized locally (credentials, query strings, fragments and default ports are dropped; the host is lowercased and the path case preserved) and read with `git -c core.fsmonitor=false`.
+
 ### Changed
 
+- The registry gains `project_identities` and `project_links` tables (additive, `ON DELETE CASCADE`), migrated once on first open with a pre-migration backup. Project discovery now also fingerprints `<git-common-dir>/config`, so the first reconcile after upgrading re-checks every project once to record its remote. Older versions ignore the new tables; see UPGRADING.md.
 - Every MCP tool now advertises `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations so clients can auto-approve inspection tools and prompt for `ctx_execute`, `ctx_forget`, `ctx_unlink`, `ctx_review` and `ctx_maintain`.
 - Rewrite the `ctx_execute`, `ctx_maintain`, `ctx_review`, `ctx_forget`, `ctx_unlink`, `ctx_remember`, `reindex_context` and status tool descriptions to state their real limits, and point `ctx_read_file` at `ctx_symbol` instead of the legacy `get_symbol`.
 

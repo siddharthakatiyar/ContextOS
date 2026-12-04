@@ -1,5 +1,13 @@
 # Upgrading ContextOS
 
+## Unreleased (project identity, experimental)
+
+The registry (`~/.contextos/registry.db`) gains two additive tables, `project_identities` and `project_links`, the first time the new version opens it. If the registry already has projects, ContextOS takes an online backup in `pre-migration-backups/` first (once; guarded by the `identities_migrated` marker) and records each project's existing path-based identity. Opening the registry runs no Git commands. The first reconcile after upgrading re-checks each project once (the discovery fingerprint now includes `<git-common-dir>/config`) and records its identity remote; `git remote add`, `set-url` and `remove` are picked up the same way.
+
+Nothing is shared or merged automatically. Clones of one repository get the same canonical identity but stay separate projects until you run `contextos project link <project> <other>` (or pass `--link` to `contextos init` / `contextos project add`). A second clone that shares an identity and a directory name with an existing project is now registered as `<name>-2` instead of failing, and `init`, `project add` and `contextos status` print the link command. If you want clones to be linked as they are registered, set `identity.autoLink` to `true` in `~/.contextos/config.json`; it is ignored anywhere else. Use `contextos project identity set <project> <value>` when two clones use different remote spellings or hosts. Existing links are kept if a remote later changes or disappears; `contextos project identity` reports the mismatch and `contextos project unlink` removes a link.
+
+**Downgrading** is safe. Older versions ignore both tables, so linked projects behave as independent projects again and no views or knowledge are lost. Both tables use `ON DELETE CASCADE`, so `contextos project remove --purge` on an older version still succeeds and removes the project's identity and link rows. When you upgrade again, projects created in the meantime are recognized automatically.
+
 ## 1.3.1
 
 Reconnect your coding agent after upgrading so it loads the new `ctx_maintain` MCP tool. The first tool call replaces a verified previous-version daemon automatically when it has no connected MCP clients. If other clients are connected, the daemon keeps serving compatible calls and new tools explain that a restart is needed. Close the other ContextOS clients and reconnect, or use `contextos daemon start` after closing connected sessions to restart explicitly.
