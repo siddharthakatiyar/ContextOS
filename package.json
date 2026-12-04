@@ -67,7 +67,7 @@
     "glob": "^14.0.2",
     "gpt-tokenizer": "^4.1.2",
     "ignore": "7.0.17",
-    "js-yaml": "4.3.2",
+    "js-yaml": "5.5.0",
     "minimatch": "^11.0.1",
     "ora": "^10.0.0",
     "sqlite-vec": "^0.1.9",
@@ -80,7 +80,7 @@
     "browserslist": "4.29.0",
     "fast-uri": "3.1.9",
     "hono": "4.13.16",
-    "js-yaml": "4.3.2",
+    "js-yaml": "5.5.0",
     "nanoid": "3.3.19",
     "qs": "6.17.1"
   },
