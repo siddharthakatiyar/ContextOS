@@ -105,7 +105,8 @@ it('lists all maintenance actions in the generated tool catalog', async () => {
       'infra_list',
       'infra_import',
       'export_knowledge',
-      'update_check'
+      'update_check',
+      'group_assign'
     ]
   });
 });
@@ -139,7 +140,8 @@ it('validates documented arguments and rejects unknown and destination keys for 
       infra_list: { limit: 1, offset: 0 },
       infra_import: {},
       export_knowledge: {},
-      update_check: { check_registry: false }
+      update_check: { check_registry: false },
+      group_assign: { group: 'args-test-group', add: ['service-b'] }
     };
     const call = (action: string, args: Record<string, unknown>, extra = {}) =>
       client.callTool({
@@ -274,7 +276,7 @@ it('confirms task rollback through the compiled MCP server and preserves user de
         expect.objectContaining({ action: 'backup_create', kind: 'write' })
       ])
     });
-    expect((helpReply.structuredContent as { actions: unknown[] }).actions).toHaveLength(15);
+    expect((helpReply.structuredContent as { actions: unknown[] }).actions).toHaveLength(16);
 
     const statusReply = await client.callTool({
       name: 'ctx_maintain',

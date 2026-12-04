@@ -25,7 +25,12 @@ const actions = [
   ['infra_list', 'read', 'List imported infrastructure knowledge.'],
   ['infra_import', 'write', 'Import deterministic infrastructure facts and links.'],
   ['export_knowledge', 'write', 'Export saved knowledge in the state directory’s exports/ folder.'],
-  ['update_check', 'read', 'Report the installed version and update command.']
+  ['update_check', 'read', 'Report the installed version and update command.'],
+  [
+    'group_assign',
+    'destructive',
+    'Experimental: create a group and add or remove registered projects.'
+  ]
 ] as const;
 
 export default function McpToolsDocs() {
@@ -95,6 +100,17 @@ export default function McpToolsDocs() {
           agent maintenance configuration
         </Link>{' '}
         for read-only mode.
+      </p>
+      <h3 id="group-assign">
+        Manage groups with <code>group_assign</code> (experimental)
+      </h3>
+      <p>
+        <code>group_assign</code> creates a group and adds or removes projects, with the same
+        preview and one-use token flow as other destructive actions. Pass <code>args</code> as{' '}
+        <code>{'{"group":"backend","add":["api"],"remove":["old-api"]}'}</code>. Projects are named
+        by project name or ID and must already be registered; agents cannot register new paths, so
+        use <code>contextos group add</code> for that. Removing a project keeps its indexes and
+        knowledge. It follows the maintenance read-only policy.
       </p>
       <h3>CLI-only operations</h3>
       <p>

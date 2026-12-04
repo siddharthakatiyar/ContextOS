@@ -13,6 +13,7 @@ import infraList from './infra-list.js';
 import infraImport from './infra-import.js';
 import exportKnowledge from './export-knowledge.js';
 import updateCheck from './update-check.js';
+import groupAssign from './group-assign.js';
 
 export const maintenanceActions = [
   help,
@@ -29,5 +30,6 @@ export const maintenanceActions = [
   infraList,
   infraImport,
   exportKnowledge,
-  updateCheck
+  updateCheck,
+  groupAssign
 ] as const;
