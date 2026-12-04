@@ -372,7 +372,8 @@ describe('infrastructure structural indexing', () => {
       const options = {
         ...opts,
         maxChunkTokens: config.maxChunkTokens,
-        maxSymbolChunkTokens: config.maxSymbolChunkTokens
+        maxSymbolChunkTokens: config.maxSymbolChunkTokens,
+        rootDir: source.rootPath
       };
       for (const [name, text] of [
         ['unchanged.ts', 'export function greet() { return "hello"; }'],

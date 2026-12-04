@@ -218,3 +218,38 @@ describe('code-chunker', () => {
     expect(segs.some((s) => /Prefer repo-local|foreign workspace/i.test(s.label))).toBe(true);
   });
 });
+
+describe('File Structure chunk hash across checkouts', () => {
+  const symbols = [
+    {
+      name: 'handler',
+      kind: 'function' as const,
+      startLine: 1,
+      endLine: 3,
+      body: 'export function handler() {\n  return 1;\n}'
+    }
+  ];
+  const summary = (root: string) =>
+    chunkCode(
+      { filePath: `${root}/src/server.ts`, language: 'typescript', symbols },
+      { layer: 'repo', rootDir: root }
+    ).find((c) => c.sectionTitle === 'File Structure')!;
+
+  it('hashes the repo-relative path, so two checkouts agree', () => {
+    const a = summary('/work/checkout-a');
+    const b = summary('/elsewhere/checkout-b');
+    expect(a.hash).toBe(b.hash);
+    expect(a.content).toContain('File: src/server.ts\n');
+    expect(a.content).not.toContain('checkout-a');
+    // Chunk ids and source files still carry the real path.
+    expect(a.sourceFile).toBe('/work/checkout-a/src/server.ts');
+  });
+
+  it('still distinguishes different files', () => {
+    const other = chunkCode(
+      { filePath: '/work/checkout-a/src/other.ts', language: 'typescript', symbols },
+      { layer: 'repo', rootDir: '/work/checkout-a' }
+    ).find((c) => c.sectionTitle === 'File Structure')!;
+    expect(other.hash).not.toBe(summary('/work/checkout-a').hash);
+  });
+});

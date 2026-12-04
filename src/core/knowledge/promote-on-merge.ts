@@ -4,6 +4,7 @@ import { GraphStore, type Evidence } from './graph-store.js';
 import {
   listKnowledge,
   promoteKnowledge,
+  DEFAULT_EXPIRED_GRACE_HOURS,
   type KnowledgeRecord,
   type KnowledgeReviewOptions,
   type PromotionRebind
@@ -55,6 +56,12 @@ export interface PromoteOnMergeOptions extends Omit<KnowledgeReviewOptions, 'sco
   dryRun?: boolean;
   /** Abort if the set of promotable record IDs differs (preview/confirm protocol). */
   expectedIds?: string[];
+  /**
+   * Consider task records that expired at most this many hours ago (default 168 = 7 days; 0
+   * disables). Expired task records are deleted by the expiry sweep after 168 hours, so larger
+   * values add nothing.
+   */
+  expiredGraceHours?: number;
 }
 
 export interface PromotionItem {
@@ -240,6 +247,10 @@ export function promoteOnMerge(options: PromoteOnMergeOptions): PromoteOnMergeRe
     const { target, projectScope } = resolveTarget(registry, initial, commit);
     const reviewOptions = { home, scope: projectScope, reviewer: options.reviewer };
     const namespace = `task:${taskId}`;
+    const graceHours = options.expiredGraceHours ?? DEFAULT_EXPIRED_GRACE_HOURS;
+    if (!Number.isFinite(graceHours) || graceHours < 0)
+      throw new Error('expiredGraceHours must be a non-negative number.');
+    const graceMs = graceHours * 3_600_000;
     const records = listKnowledge({ ...reviewOptions, taskId, includeExpired: true });
 
     const report: PromoteOnMergeReport = {
@@ -278,7 +289,7 @@ export function promoteOnMerge(options: PromoteOnMergeOptions): PromoteOnMergeRe
         }
         const drop = (reason: DropReason, detail?: string) =>
           report.dropped.push({ ...summarize(record), reason, ...(detail ? { detail } : {}) });
-        if (record.expiresAt != null && record.expiresAt <= now) {
+        if (record.expiresAt != null && record.expiresAt <= now - graceMs) {
           drop('expired');
           continue;
         }
@@ -335,6 +346,7 @@ export function promoteOnMerge(options: PromoteOnMergeOptions): PromoteOnMergeRe
           ...reviewOptions,
           accept: true,
           dryRun: true,
+          expiredGraceMs: graceMs,
           rebind: { [record.id]: rebinds[record.id] }
         });
         if (result) promoted.push(record);
@@ -359,6 +371,7 @@ export function promoteOnMerge(options: PromoteOnMergeOptions): PromoteOnMergeRe
         promoteKnowledge([record.id], 'project', {
           ...reviewOptions,
           accept: true,
+          expiredGraceMs: graceMs,
           rebind: { [record.id]: rebinds[record.id] }
         });
     }
