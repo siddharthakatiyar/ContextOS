@@ -1,0 +1,9 @@
+{
+  "schema": "contextos.pack.request/v1",
+  "project": "remote:v1:github.com/acme/api",
+  "commit": "4d07286",
+  "query": "how are refresh tokens rotated",
+  "role": "implement",
+  "budget": { "tokens": 4000 },
+  "include": { "facts": true, "links": true, "content": true }
+}

@@ -1,0 +1,50 @@
+{
+  "schema": "contextos.pack/v1",
+  "request": {
+    "schema": "contextos.pack.request/v1",
+    "project": "github.com/acme/api",
+    "commit": "4d07286c3f4f0f9d8f8f0e3c2b1a9c8d7e6f5a4b",
+    "query": "where is the audit log written",
+    "role": "explore",
+    "budget": {
+      "tokens": 512
+    },
+    "include": {
+      "facts": false,
+      "links": false,
+      "content": true
+    }
+  },
+  "project": {
+    "identity": "remote:v1:github.com/acme/api",
+    "commit": "4d07286c3f4f0f9d8f8f0e3c2b1a9c8d7e6f5a4b"
+  },
+  "engine": {
+    "contextos": "1.7.0",
+    "ranker": 2,
+    "chunker": 4,
+    "tokenizer": "gpt-tokenizer/cl100k_base"
+  },
+  "index": {
+    "mode": "commit",
+    "commit": "4d07286c3f4f0f9d8f8f0e3c2b1a9c8d7e6f5a4b",
+    "indexer": "ctx-indexer/1"
+  },
+  "budget": {
+    "tokens": 512,
+    "used": 0
+  },
+  "items": [],
+  "knowledge": {
+    "facts": [],
+    "links": []
+  },
+  "omitted": {
+    "candidates": 0,
+    "byReason": {
+      "budget": 0,
+      "duplicate": 0
+    }
+  },
+  "digest": "sha256:bc353655d5903488e43ecac4a4a87519b2aebe249fa9e533dc8f7d33007f8366"
+}

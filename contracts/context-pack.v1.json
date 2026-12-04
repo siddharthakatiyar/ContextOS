@@ -1,0 +1,420 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/siddharthakatiyar/ContextOS/contracts/context-pack.v1.json",
+  "title": "ContextOS deterministic context packs v1 (draft)",
+  "description": "Draft contract for the context-pack operation specified by RFC 0004. Two documents share this schema and are told apart by the `schema` const: the request (`contextos.pack.request/v1`) and the packet (`contextos.pack/v1`). Status: draft; `ctx_pack`, the `contextos pack` CLI commands and these shapes stay experimental until at least one release ships commit-pinned mode.",
+  "$comment": "RFC 0004 is normative. Packets are serialized with canonicalJson after undefined properties are dropped: sorted keys, no insignificant whitespace, UTF-8, arrays in schema order. A packet contains no timestamps, latencies, session ids or absolute paths. Cross-field guarantees that JSON Schema cannot state (endByte > startByte, budget.used == the render text token count and <= budget.tokens, digest == sha256 of the packet without digest, exact byte equality of `content`) are enforced by `contextos pack verify`.",
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/packet" }
+  ],
+  "$defs": {
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "description": "Full Git object id (40 or 64 lowercase hex). Short ids and ref names are rejected because they are not stable inputs."
+    },
+    "git_blob": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "description": "Git blob object id of the file at the packet's commit."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase hex SHA-256."
+    },
+    "chunk_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The chunk's content hash as recorded by the chunker: sha256 of the chunk text, hex encoded (src/utils/hash.ts)."
+    },
+    "file_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?!\\.\\./)(?!.*/\\.\\./)(?!.*/\\.\\.$)(?!.*\\\\)(?!.*//)[^\\u0000]+$",
+      "description": "Repository-relative path with forward slashes. Packets never contain absolute paths, `..`, backslashes or duplicate separators."
+    },
+    "role": {
+      "type": "string",
+      "enum": ["implement", "review", "debug", "test", "explore"],
+      "description": "Generic task kind. Each role maps to a fixed, versioned weighting table; roles are data, not prompts."
+    },
+    "signal": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "A signal name already produced for `explain` output, for example `identifier:rotateRefreshToken` or `path:auth`. Not a new vocabulary."
+    },
+    "byte_range": {
+      "type": "object",
+      "required": ["startByte", "endByte", "startLine", "endLine"],
+      "properties": {
+        "startByte": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Inclusive byte offset into the blob, computed at pack time from the blob content and the chunk's line range."
+        },
+        "endByte": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Exclusive byte offset. `pack verify` checks endByte > startByte and endByte <= blob length."
+        },
+        "startLine": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["path", "blob", "fileSha256", "chunkHash"],
+      "properties": {
+        "path": { "$ref": "#/$defs/file_path" },
+        "blob": { "$ref": "#/$defs/git_blob" },
+        "fileSha256": {
+          "$ref": "#/$defs/sha256",
+          "description": "SHA-256 of the whole blob at `path` in the packet's commit."
+        },
+        "chunkHash": { "$ref": "#/$defs/chunk_hash" }
+      },
+      "additionalProperties": false,
+      "description": "Portable evidence: the blob at `path` in the commit has SHA-256 `fileSha256` and contains a chunk with `chunkHash`. Evidence that no longer holds at the commit keeps the record out of the packet and is counted in omitted.byReason.evidence."
+    },
+
+    "request": {
+      "type": "object",
+      "title": "contextos.pack.request/v1",
+      "description": "Input to `contextos pack` / the `ctx_pack` MCP tool. `commit` must be a full object id; a CLI may resolve a ref first and must print the id it used.",
+      "required": ["schema", "project", "commit", "query", "role", "budget", "include"],
+      "properties": {
+        "schema": { "const": "contextos.pack.request/v1" },
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "A canonical project identity (RFC 0001, for example remote:v1:github.com/acme/api) or a local project selector."
+        },
+        "commit": { "$ref": "#/$defs/commit" },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000,
+          "description": "The retrieval query."
+        },
+        "role": { "$ref": "#/$defs/role" },
+        "budget": {
+          "type": "object",
+          "required": ["tokens"],
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "minimum": 256,
+              "maximum": 32000,
+              "description": "Token ceiling, counted with the exact tokenizer. Packs fail rather than fall back to the heuristic tokenizer."
+            }
+          },
+          "additionalProperties": false
+        },
+        "include": {
+          "type": "object",
+          "required": ["facts", "links", "content"],
+          "properties": {
+            "facts": { "type": "boolean" },
+            "links": { "type": "boolean" },
+            "content": {
+              "type": "boolean",
+              "description": "false produces a reference-only packet: the same items with `content` stripped from full items. Item selection and budget.used do not change."
+            }
+          },
+          "additionalProperties": false,
+          "description": "All three flags are required so a request has no ambiguous defaults; see the open questions."
+        }
+      },
+      "additionalProperties": false
+    },
+
+    "packet": {
+      "type": "object",
+      "title": "contextos.pack/v1",
+      "required": [
+        "schema",
+        "request",
+        "project",
+        "engine",
+        "index",
+        "budget",
+        "items",
+        "knowledge",
+        "omitted",
+        "digest"
+      ],
+      "properties": {
+        "schema": { "const": "contextos.pack/v1" },
+        "request": {
+          "$ref": "#/$defs/request",
+          "description": "The normalized request this packet answers (the same document shape as the input)."
+        },
+        "project": {
+          "type": "object",
+          "required": ["identity", "commit"],
+          "properties": {
+            "identity": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "description": "Canonical project identity. Always recorded, even when the request used a local selector."
+            },
+            "commit": { "$ref": "#/$defs/commit" }
+          },
+          "additionalProperties": false
+        },
+        "engine": {
+          "type": "object",
+          "required": ["contextos", "ranker", "chunker", "tokenizer"],
+          "properties": {
+            "contextos": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$",
+              "description": "ContextOS package version that produced the packet. Different versions may produce different packets and must say so here."
+            },
+            "ranker": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Deterministic ranking profile version. Any effective behaviour change bumps it."
+            },
+            "chunker": { "type": "integer", "minimum": 1 },
+            "tokenizer": {
+              "type": "string",
+              "pattern": "^gpt-tokenizer/.+$",
+              "description": "The exact tokenizer, for example gpt-tokenizer/o200k_base. Packs never use the heuristic fallback."
+            }
+          },
+          "additionalProperties": false
+        },
+        "index": {
+          "oneOf": [
+            {
+              "type": "object",
+              "title": "HEAD-view mode",
+              "required": ["mode", "viewId", "generation"],
+              "properties": {
+                "mode": { "const": "view" },
+                "viewId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "description": "Local view id, opaque to consumers. Packets from two machines differ in this field (and generation) only."
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The view's index generation that produced the packet."
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Commit-pinned mode (future)",
+              "required": ["mode", "commit", "indexer"],
+              "properties": {
+                "mode": { "const": "commit" },
+                "commit": { "$ref": "#/$defs/commit" },
+                "indexer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Indexer version. Identical on every machine, which is what makes packets byte-identical across machines."
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "budget": {
+          "type": "object",
+          "required": ["tokens", "used"],
+          "properties": {
+            "tokens": { "type": "integer", "minimum": 256, "maximum": 32000 },
+            "used": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Exact-tokenizer count of the contextos.pack.render/v1 text, defined independently of include.content and of what is serialized: for each item in item order, `<path>:<startLine>-<endLine>\\n` plus the verbatim blob bytes of its range plus a newline for a full item, or the single line `<path>:<startLine>-<endLine> <symbol or \"-\">\\n` for a ref item; then for each fact its content and for each link `<source> <type> <target>`, each followed by a newline. pack verify recomputes it from the blobs, so a reference-only packet keeps the same value. It must be <= budget.tokens."
+            }
+          },
+          "additionalProperties": false
+        },
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/item" },
+          "description": "Selected code ranges in rank order. A pack may select none."
+        },
+        "knowledge": {
+          "type": "object",
+          "required": ["facts", "links"],
+          "properties": {
+            "facts": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/fact" }
+            },
+            "links": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/link" }
+            }
+          },
+          "additionalProperties": false,
+          "description": "Only verified knowledge visible at project or group scope whose evidence holds at the commit. Empty arrays when include.facts/include.links are false."
+        },
+        "omitted": {
+          "type": "object",
+          "required": ["candidates", "byReason"],
+          "properties": {
+            "candidates": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Total candidates considered before selection."
+            },
+            "byReason": {
+              "type": "object",
+              "required": ["budget", "duplicate"],
+              "properties": {
+                "budget": { "type": "integer", "minimum": 0 },
+                "duplicate": { "type": "integer", "minimum": 0 },
+                "evidence": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Facts and links dropped because their evidence no longer holds at the commit."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "sha256 of canonicalJson(packet without digest). Proves integrity, not origin; signing is out of scope."
+        }
+      },
+      "additionalProperties": false
+    },
+
+    "item": {
+      "type": "object",
+      "required": ["kind", "path", "range", "blob", "fileSha256", "chunkHash", "tier"],
+      "properties": {
+        "kind": { "const": "chunk" },
+        "path": { "$ref": "#/$defs/file_path" },
+        "range": { "$ref": "#/$defs/byte_range" },
+        "blob": { "$ref": "#/$defs/git_blob" },
+        "fileSha256": { "$ref": "#/$defs/sha256" },
+        "chunkHash": { "$ref": "#/$defs/chunk_hash" },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Enclosing symbol, when the chunker recorded one. Optional for both tiers."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["full", "ref"],
+          "description": "`full` is the chunk's complete verbatim range and may carry content; `ref` is a reference with no content. The compiler's `stub` tier is never used."
+        },
+        "reason": {
+          "type": "object",
+          "required": ["rank", "score", "signals"],
+          "properties": {
+            "rank": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based position in the ranked selection."
+            },
+            "score": {
+              "type": "integer",
+              "description": "Score rounded to a fixed precision (1e-9) and stored as an integer."
+            },
+            "signals": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/signal" }
+            }
+          },
+          "additionalProperties": false,
+          "description": "Required for full items, which is where the packet example shows it. RFC 0004's ref-item field list does not mention it, so it is optional for ref items rather than forbidden."
+        },
+        "content": {
+          "type": "string",
+          "description": "For a full item, exactly the blob bytes [startByte, endByte) decoded as UTF-8. Omitted for ref items and for reference-only packets (include.content=false), where pack verify reads the bytes from the blob instead."
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "tier": { "const": "full" } } },
+          "then": { "required": ["reason"] }
+        },
+        {
+          "if": { "properties": { "tier": { "const": "ref" } } },
+          "then": { "not": { "required": ["content"] } }
+        }
+      ]
+    },
+
+    "fact": {
+      "type": "object",
+      "required": ["id", "content", "scope", "evidence"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Knowledge record id."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The fact text. Counted verbatim in budget.used."
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["project", "group"],
+          "description": "Only project- and group-scope knowledge is packed; task and session scope are excluded."
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/evidence" },
+          "description": "Every entry must hold at the commit, or the fact is omitted."
+        }
+      },
+      "additionalProperties": false
+    },
+
+    "link": {
+      "type": "object",
+      "required": ["id", "source", "target", "type", "evidence"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "source": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "target": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "description": "Link type as ContextOS records it, for example `imports`. Not enumerated here so a new learned link type does not break the transport contract."
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/evidence" },
+          "description": "Same portable evidence records as facts, so pack verify can check them against the commit the same way. RFC 0004's link example shows string entries; see the open questions."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
