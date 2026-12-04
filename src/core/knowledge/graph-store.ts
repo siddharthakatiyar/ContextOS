@@ -75,6 +75,7 @@ export interface GraphOptions {
   home?: string;
   readonly?: boolean;
   resolve: (viewId: string) => GraphSource;
+  originRoot?: (viewId: string) => string;
 }
 export interface LinkInput extends KnowledgeMetadata {
   provenance?: VerifiedLink['provenance'];
@@ -119,6 +120,17 @@ export function linkIdentity(
         ...ns
       ])
     : JSON.stringify([input.source, input.target, input.type, ...ns]);
+}
+
+function factIdentity(input: FactInput): string {
+  return JSON.stringify([
+    input.scope,
+    input.scopeId,
+    ...(input.identityKey
+      ? ['named-fact', input.author, input.identityKey]
+      : [input.content.trim().toLocaleLowerCase()]),
+    ...(input.namespace && input.namespace !== 'project' ? [input.namespace] : [])
+  ]);
 }
 
 /** Persistent knowledge metadata; existing evidence freshness checks still govern reads. */
@@ -343,12 +355,12 @@ export class GraphStore {
       }
       if (!anchorViewId) return false;
       try {
-        const origin = this.options.resolve(item.viewId).source;
-        const relativeTo = (root: string) => path.relative(root, item.file);
-        let rel = relativeTo(origin.rootPath);
-        if (rel.startsWith('..') || path.isAbsolute(rel))
-          rel = relativeTo(fs.realpathSync(origin.rootPath));
-        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+        const originRoot =
+          this.options.originRoot?.(item.viewId) ??
+          this.options.resolve(item.viewId).source.rootPath;
+        const rel = path.relative(originRoot, item.file);
+        if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel))
+          return false;
         const { source, db } = this.options.resolve(anchorViewId);
         if (
           source.active === false ||
@@ -384,6 +396,17 @@ export class GraphStore {
       includeStale ||
       this.portableEvidenceValid(fact.evidence, reader.linked.anchors[fact.scopeId], reader.viewIds)
     );
+  }
+  /** IDs of portable facts visible to this reader at the time of a cached query. */
+  portableFactIds(reader: { linked: LinkedReader; viewIds: string[] }): string[] {
+    return this.records<VerifiedFact>('verified_facts')
+      .filter(
+        (fact) =>
+          reader.linked.anchors[fact.scopeId] !== undefined &&
+          this.crossClone(fact, reader.linked) &&
+          this.crossCloneVisible(fact, reader)
+      )
+      .map((fact) => fact.id);
   }
   private visible(
     table: 'verified_links' | 'verified_facts',
@@ -760,14 +783,7 @@ export class GraphStore {
           throw new Error('Fact views do not belong to the selected project.');
       }
     }
-    const identity = JSON.stringify([
-      input.scope,
-      input.scopeId,
-      ...(input.identityKey
-        ? ['named-fact', input.author, input.identityKey]
-        : [input.content.trim().toLocaleLowerCase()]),
-      ...(input.namespace && input.namespace !== 'project' ? [input.namespace] : [])
-    ]);
+    const identity = factIdentity(input);
     const old = this.db.prepare('SELECT * FROM verified_facts WHERE identity=?').get(identity) as
       { payload: string } | undefined;
     const previous = old ? this.decode<VerifiedFact>(old) : undefined;
@@ -813,6 +829,8 @@ export class GraphStore {
       linked?: LinkedReader;
       /** Show cross-clone facts failing the portable check; defaults to `includeStale`. */
       linkedIncludeStale?: boolean;
+      /** Include scoped facts eligible for a repository overview without a text match. */
+      overviewMatch?: (fact: VerifiedFact) => boolean;
     }
   ): VerifiedFact[] {
     const reader = options.linked && { linked: options.linked, viewIds: options.viewIds };
@@ -857,7 +875,7 @@ export class GraphStore {
           0
         )
       }))
-      .filter((item) => item.score > 0)
+      .filter((item) => item.score > 0 || options.overviewMatch?.(item.fact))
       .sort(
         (a, b) =>
           Number(a.fact.status === 'stale') - Number(b.fact.status === 'stale') ||
@@ -1075,32 +1093,38 @@ export class GraphStore {
   ): { imported: number; skipped: number } {
     let imported = 0;
     let skipped = 0;
-    this.db.transaction(() => {
-      for (const fact of facts) {
-        if (
-          fact?.provenance !== 'user' ||
-          fact.scope !== 'project' ||
-          (fact.evidence ?? []).length > 0 ||
-          typeof fact.content !== 'string'
-        ) {
-          skipped++;
-          continue;
-        }
-        this.remember(
-          {
+    this.db
+      .transaction(() => {
+        const find = this.db.prepare('SELECT * FROM verified_facts WHERE identity=?');
+        for (const fact of facts) {
+          if (
+            fact?.provenance !== 'user' ||
+            fact.scope !== 'project' ||
+            (fact.evidence != null &&
+              (!Array.isArray(fact.evidence) || fact.evidence.length > 0)) ||
+            typeof fact.content !== 'string'
+          ) {
+            skipped++;
+            continue;
+          }
+          const input: FactInput = {
             ...fact,
-            scope: 'project',
             scopeId: destination.projectId,
             viewIds: [destination.viewId],
             evidenceRefs: [],
             expectedGenerations: {}
-          },
-          [destination.viewId],
-          { projectIds: [destination.projectId] }
-        );
-        imported++;
-      }
-    })();
+          };
+          const row = find.get(factIdentity(input)) as StoredRow | undefined;
+          const existing = row && this.decode<VerifiedFact>(row);
+          if (existing && (existing.provenance !== 'user' || existing.evidence.length > 0)) {
+            skipped++;
+            continue;
+          }
+          this.remember(input, [destination.viewId], { projectIds: [destination.projectId] });
+          imported++;
+        }
+      })
+      .immediate();
     return { imported, skipped };
   }
   invalidateView(viewId: string): number {

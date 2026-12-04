@@ -146,6 +146,7 @@ export async function retrieveWorkspace(
   ) {
     const graph = new GraphStore({
       home: runtime.registry.home,
+      originRoot: (id) => runtime.registry.resolve(id).rootPath,
       resolve: (id) => {
         const source = runtime.registry.resolve(id);
         return { source, db: runtime.get(source).db.getInstance() };

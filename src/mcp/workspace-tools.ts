@@ -130,6 +130,7 @@ export function createWorkspaceToolContext(
     );
   const graph = () =>
     new GraphStore({
+      originRoot: (id) => runtime.registry.resolve(id).rootPath,
       resolve: (viewId) => {
         const source = runtime.registry.resolve(viewId);
         return { source, db: runtime.get(source).db.getInstance() };

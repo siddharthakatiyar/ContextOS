@@ -1,5 +1,5 @@
 import { compactKnowledgeMetadata } from '../knowledge/write-context.js';
-import type { GraphStore, Evidence } from '../knowledge/graph-store.js';
+import type { GraphStore, Evidence, VerifiedFact } from '../knowledge/graph-store.js';
 import type { KnowledgeFact } from '../memory/knowledge-store.js';
 import type { WorkspaceRuntime } from '../workspace/runtime.js';
 import { entityRef, parseRef } from '../workspace/identity.js';
@@ -120,6 +120,16 @@ export function rankSavedKnowledge(
     (projectId) => runtime.registry.linkGroupProjectIds(projectId),
     scope.activeRepoId
   );
+  const sourceId = (fact: VerifiedFact) =>
+    fact.scope === 'project' && fact.provenance === 'user'
+      ? linked.anchors[fact.scopeId]
+      : fact.scope === 'group' && fact.provenance === 'user'
+        ? (sources.find((s) => s.repoId === scope.activeRepoId) ?? sources[0]).repoId
+        : fact.viewIds[0];
+  const overviewMatch = (fact: VerifiedFact) =>
+    broad &&
+    ['role', 'overview'].includes(fact.category ?? '') &&
+    namedSources.some((s) => s.repoId === sourceId(fact));
   const facts = graph.searchFacts(prompt, {
     viewIds,
     projectIds: linked.projectIds,
@@ -129,48 +139,24 @@ export function rankSavedKnowledge(
     // reader's portable check must never be surfaced unless the caller asked for stale.
     linkedIncludeStale: Boolean(options.includeStale),
     limit: Number.MAX_SAFE_INTEGER,
-    linked
+    linked,
+    overviewMatch
   });
-  // Role text need not repeat its repository name. Keep per-repository anchors
-  // discoverable by ownership on broad questions without widening the scope.
-  if (broad) {
-    const seen = new Set(facts.map((fact) => fact.id));
-    for (const fact of graph.exportKnowledge(viewIds, true).facts) {
-      if (seen.has(fact.id) || !['role', 'overview'].includes(fact.category ?? '')) continue;
-      const allowed =
-        fact.scope === 'view'
-          ? viewIds.includes(fact.scopeId)
-          : fact.scope === 'project'
-            ? sources.some((s) => s.projectId === fact.scopeId)
-            : fact.scopeId === (scope.groupId ?? scope.workspaceId);
-      if (allowed && fact.viewIds.some((id) => namedSources.some((s) => s.repoId === id)))
-        facts.push(fact);
-    }
-  }
   const needsReview = facts.filter((fact) => fact.staleReason?.startsWith('needs review:')).length;
   if (needsReview)
     result.knowledgeHealth = `${needsReview} user decision(s) need review; run contextos verify`;
   for (const fact of facts) {
     if (!options.includeProposed && fact.status === 'proposed') continue;
-    const source =
-      fact.scope === 'project' && fact.provenance === 'user'
-        ? sources.find((s) => s.repoId === linked.anchors[fact.scopeId])
-        : fact.scope === 'group' && fact.provenance === 'user'
-          ? (sources.find((s) => s.repoId === scope.activeRepoId) ?? sources[0])
-          : sources.find((s) => s.repoId === fact.viewIds[0]);
+    const source = sources.find((s) => s.repoId === sourceId(fact));
     if (!source) continue;
     const status = fact.status ?? 'verified';
-    const anchor =
-      broad &&
-      ['role', 'overview'].includes(fact.category ?? '') &&
-      namedSources.some((s) => s.repoId === source.repoId);
     make(
       entityRef(source.repoId, 'fact', fact.id),
       fact.content +
         (fact.evidence.length ? '\nEvidence: ' + fact.evidence.map((e) => e.ref).join(', ') : ''),
       source.repoId,
       status,
-      (anchor ? 6 : 0) + knowledgeRelevance(prompt, fact.content),
+      (overviewMatch(fact) ? 6 : 0) + knowledgeRelevance(prompt, fact.content),
       fact.evidence,
       `${status} knowledge`,
       compactKnowledgeMetadata({

@@ -53,38 +53,38 @@ export const importCommand = new Command('import')
       const fileData = fs.readFileSync(inPath, 'utf8');
       const importData = JSON.parse(fileData);
 
-      if (opts.byIdentity && importData?.data) {
+      if (opts.byIdentity) {
         const destination = dbLocal(db.getInstance());
-        if (destination && importData.repository?.repo_id !== destination) {
-          const result = withTransferGraph(
-            destination,
-            (graph, registry) => {
-              const project = registry.resolve(destination).projectId;
-              const identity = registry.projectIdentity(project);
-              const incoming = importData.projectIdentity as { canonical?: unknown } | undefined;
-              if (
-                identity.kind === 'local' ||
-                typeof incoming?.canonical !== 'string' ||
-                incoming.canonical !== identity.canonical
-              )
-                throw new Error(
-                  'The export has no project identity matching this project (remote or override identity required). Use `contextos project identity` and `contextos project identity set` to align them.'
-                );
-              const facts = importData.data.knowledge?.facts;
-              if (facts !== undefined && !Array.isArray(facts))
-                throw new Error('Invalid exported knowledge facts.');
-              return graph.importFactsByIdentity(facts ?? [], {
-                projectId: project,
-                viewId: destination
-              });
-            },
-            db.getInstance()
-          );
-          spinner.succeed(
-            `Imported ${result?.imported ?? 0} evidence-free project decision(s) by identity; skipped ${result?.skipped ?? 0} evidence-bearing or non-project record(s) from ${chalk.green(infile)}`
-          );
-          return;
-        }
+        if (!destination || !importData?.data)
+          throw new Error('Identity import requires a registered destination and a graph export.');
+        const result = withTransferGraph(
+          destination,
+          (graph, registry) => {
+            const project = registry.resolve(destination).projectId;
+            const identity = registry.projectIdentity(project);
+            const incoming = importData.projectIdentity as { canonical?: unknown } | undefined;
+            if (
+              identity.kind === 'local' ||
+              typeof incoming?.canonical !== 'string' ||
+              incoming.canonical !== identity.canonical
+            )
+              throw new Error(
+                'The export has no project identity matching this project (remote or override identity required). Use `contextos project identity` and `contextos project identity set` to align them.'
+              );
+            const facts = importData.data.knowledge?.facts;
+            if (facts !== undefined && !Array.isArray(facts))
+              throw new Error('Invalid exported knowledge facts.');
+            return graph.importFactsByIdentity(facts ?? [], {
+              projectId: project,
+              viewId: destination
+            });
+          },
+          db.getInstance()
+        );
+        spinner.succeed(
+          `Imported ${result?.imported ?? 0} evidence-free project decision(s) by identity; skipped ${result?.skipped ?? 0} ineligible or conflicting record(s) from ${chalk.green(infile)}`
+        );
+        return;
       }
       if (
         !importData?.data ||
