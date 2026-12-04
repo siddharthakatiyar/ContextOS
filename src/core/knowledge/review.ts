@@ -71,7 +71,7 @@ function resolveScope(
 /** Open only existing databases; an existing graph file may still need schema initialization. */
 function withRecords<T>(
   options: KnowledgeReviewOptions,
-  action: (rows: LocatedRecord[]) => T,
+  action: (rows: LocatedRecord[], linked?: LinkScope) => T,
   expandLinks = false
 ): T {
   const connections: Database.Database[] = [];
@@ -86,8 +86,7 @@ function withRecords<T>(
             return resolveScope(options, registry);
           })();
     const rows: LocatedRecord[] = [];
-    // Link-group expansion (RFC 0001) is lazy: no registry is opened unless a project-scope
-    // user fact owned by a project outside the selection exists in the graph.
+    // Build link groups only for review reads that encounter project-scope user facts.
     let linkScope: LinkScope | undefined;
     const home = options.home ?? getContextOSHome();
     const linked = (): LinkScope => {
@@ -104,6 +103,7 @@ function withRecords<T>(
       portable ??= new GraphStore({
         home,
         readonly: true,
+        originRoot: (id) => registry!.resolve(id).rootPath,
         resolve: (id) => {
           const source = registry!.resolve(id);
           const db = new Database(source.dbPath, { readonly: true, fileMustExist: true });
@@ -142,17 +142,11 @@ function withRecords<T>(
             ...new Set(payload.evidence.map((e: { viewId: string }) => e.viewId))
           ];
           const userScope = payload.provenance === 'user';
+          const projectUser = userScope && payload.scope === 'project';
           const projectOwn =
-            userScope &&
-            payload.scope === 'project' &&
-            scope.sources.some((s) => s.projectId === payload.scopeId);
-          const projectLinked =
-            expandLinks &&
-            !projectOwn &&
-            userScope &&
-            payload.scope === 'project' &&
-            linked().anchors[payload.scopeId] !== undefined &&
-            crossCloneVisible(payload);
+            projectUser && scope.sources.some((s) => s.projectId === payload.scopeId);
+          const anchor = expandLinks && projectUser ? linked().anchors[payload.scopeId] : undefined;
+          const projectLinked = !projectOwn && anchor !== undefined && crossCloneVisible(payload);
           const inScope =
             userScope && payload.scope === 'project'
               ? projectOwn || projectLinked
@@ -182,7 +176,7 @@ function withRecords<T>(
               staleReason: row.stale_reason as string | null,
               scope: payload.scope ?? 'view',
               scopeId: payload.scopeId ?? viewIds[0],
-              viewIds,
+              viewIds: projectLinked ? [anchor] : viewIds,
               ...(table === 'verified_links'
                 ? { source: payload.source, target: payload.target }
                 : { content: payload.content })
@@ -245,28 +239,7 @@ function withRecords<T>(
         });
       }
     }
-    const deduped =
-      expandLinks && linkScope?.groups.length
-        ? dedupeLinkedFacts(
-            rows,
-            ({ record }) => ({
-              key: linkedFactKey({
-                content: record.content ?? '',
-                namespace: record.namespace,
-                identityKey: record.payload?.identityKey as string | undefined,
-                author: record.author
-              }),
-              scopeId: record.scopeId,
-              updatedAt: record.updatedAt ?? 0,
-              eligible:
-                record.kind === 'fact' &&
-                record.scope === 'project' &&
-                record.payload?.provenance === 'user'
-            }),
-            linkScope
-          )
-        : rows;
-    return action(deduped);
+    return action(rows, linkScope);
   } finally {
     portable?.close();
     for (const db of connections) db.close();
@@ -285,16 +258,36 @@ export function listKnowledge(
 ): KnowledgeRecord[] {
   return withRecords(
     options,
-    (rows) =>
-      rows
+    (rows, linked) => {
+      const now = Date.now();
+      const visible = rows
         .map((r) => r.record)
         .filter(
           (r) =>
-            (options.includeExpired || r.expiresAt == null || r.expiresAt > Date.now()) &&
+            (options.includeExpired || r.expiresAt == null || r.expiresAt > now) &&
             (options.status === undefined || r.status === options.status) &&
             (options.taskId === undefined || r.taskId === options.taskId) &&
             (options.author === undefined || r.author === options.author)
-        ),
+        );
+      return dedupeLinkedFacts(
+        visible,
+        (record) => ({
+          key: linkedFactKey({
+            content: record.content ?? '',
+            namespace: record.namespace,
+            identityKey: record.payload?.identityKey as string | undefined,
+            author: record.author
+          }),
+          scopeId: record.scopeId,
+          updatedAt: record.updatedAt ?? 0,
+          eligible:
+            record.kind === 'fact' &&
+            record.scope === 'project' &&
+            record.payload?.provenance === 'user'
+        }),
+        linked
+      );
+    },
     true
   );
 }
@@ -477,13 +470,31 @@ export function listTasks(options: KnowledgeReviewOptions = {}) {
   return [...tasks.values()].sort((a, b) => a.taskId.localeCompare(b.taskId));
 }
 
+/**
+ * Task records expire after 24 hours by default, shorter than many reviews, so promote-on-merge
+ * still considers records that expired up to this long ago. The expiry sweep therefore keeps
+ * expired `task:` records for this grace period (they are already hidden from retrieval and
+ * listings); other expired records are deleted as soon as they expire.
+ */
+export const DEFAULT_EXPIRED_GRACE_HOURS = 168;
+export const EXPIRED_TASK_GRACE_MS = DEFAULT_EXPIRED_GRACE_HOURS * 3_600_000;
+
 export function sweepExpiredKnowledge(options: KnowledgeReviewOptions = {}, now = Date.now()) {
-  return deleteKnowledge(
-    listKnowledge({ ...options, includeExpired: true })
-      .filter((r) => r.expiresAt != null && r.expiresAt <= now)
-      .map((r) => r.id),
-    { ...options, reviewer: options.reviewer ?? 'contextos:expiry', operation: 'expire' }
+  const ids = withRecords(options, (rows) =>
+    rows
+      .map((r) => r.record)
+      .filter(
+        (r) =>
+          r.expiresAt != null &&
+          r.expiresAt <= (r.namespace?.startsWith('task:') ? now - EXPIRED_TASK_GRACE_MS : now)
+      )
+      .map((r) => r.id)
   );
+  return deleteKnowledge(ids, {
+    ...options,
+    reviewer: options.reviewer ?? 'contextos:expiry',
+    operation: 'expire'
+  });
 }
 
 /** CLI selector syntax shared by review and task commands. */
@@ -499,11 +510,34 @@ export function reviewScope(selector?: string): ScopeSelectors {
   return { repo: [selector] };
 }
 
+export interface PromotionRebind {
+  evidence: Evidence[];
+  viewIds?: string[];
+  source?: string;
+  target?: string;
+}
+
 /** Promotion retains evidence ownership; broad scope never widens code evidence access. */
 export function promoteKnowledge(
   ids: string[],
   to: 'project' | 'group',
-  options: KnowledgeReviewOptions & { accept?: boolean } = {}
+  options: KnowledgeReviewOptions & {
+    accept?: boolean;
+    /** Plan and validate every record but write nothing. */
+    dryRun?: boolean;
+    /**
+     * Replace a record's evidence (and, for links, endpoints) before promotion. Used by
+     * promote-on-merge to re-anchor task evidence on the merged view. The new evidence is
+     * re-captured against the selected view like any other evidence.
+     */
+    rebind?: Record<string, PromotionRebind>;
+    /**
+     * Also promote records that expired no more than this many milliseconds ago. Only
+     * promote-on-merge sets it (it re-verifies every record); ordinary promotion refuses
+     * expired knowledge.
+     */
+    expiredGraceMs?: number;
+  } = {}
 ) {
   if (!['project', 'group'].includes(to))
     throw new Error('Promotion target must be project or group.');
@@ -528,7 +562,7 @@ export function promoteKnowledge(
           throw new Error(`Knowledge not found in selected scope: ${id}`);
       const plans = selected.map((row) => {
         const r = row.record;
-        if (r.expiresAt != null && r.expiresAt <= Date.now())
+        if (r.expiresAt != null && r.expiresAt <= Date.now() - (options.expiredGraceMs ?? 0))
           throw new Error('Expired knowledge cannot be promoted.');
         if (r.status !== 'verified' && !(r.status === 'proposed' && options.accept))
           throw new Error('Promotion requires verified status or proposed status with --accept.');
@@ -536,7 +570,21 @@ export function promoteKnowledge(
           throw new Error(
             'Promotion requires a graph fact or link with explicit provenance and evidence.'
           );
-        const payload = { ...r.payload! };
+        const rebind = options.rebind?.[r.id];
+        const payload: Record<string, unknown> = {
+          ...r.payload!,
+          ...(rebind
+            ? {
+                evidence: rebind.evidence,
+                ...(rebind.viewIds ? { viewIds: rebind.viewIds } : {}),
+                ...(rebind.source ? { source: rebind.source } : {}),
+                ...(rebind.target ? { target: rebind.target } : {})
+              }
+            : {})
+        };
+        const viewIds = rebind
+          ? (rebind.viewIds ?? [...new Set(rebind.evidence.map((e) => e.viewId))])
+          : r.viewIds;
         const evidence = (payload.evidence ?? []) as Evidence[];
         if (payload.provenance !== 'user' && !evidence.length)
           throw new Error('Code knowledge promotion requires evidence.');
@@ -549,7 +597,7 @@ export function promoteKnowledge(
         }
         const projects = [
           ...new Set(
-            r.viewIds
+            viewIds
               .map((id) => scope.sources.find((s) => s.repoId === id)?.projectId)
               .filter(Boolean)
           )
@@ -600,6 +648,18 @@ export function promoteKnowledge(
         });
         return { row, payload, identity, at };
       });
+      const planned = () =>
+        plans.map(({ row, payload, at }) => ({
+          ...row.record,
+          payload,
+          scope: (payload.scope ?? row.record.scope) as KnowledgeRecord['scope'],
+          scopeId: (payload.scopeId ?? row.record.scopeId) as string,
+          namespace: to,
+          expiresAt: null,
+          status: 'verified' as const,
+          verifiedAt: at
+        }));
+      if (options.dryRun) return planned();
       for (const db of new Set(plans.map((p) => p.row.db)))
         db.transaction(() => {
           for (const { row, payload, identity, at } of plans.filter((p) => p.row.db === db)) {
@@ -638,16 +698,7 @@ export function promoteKnowledge(
           }
           db.prepare("UPDATE graph_metadata SET value=value+1 WHERE key='revision'").run();
         })();
-      return plans.map(({ row, payload, at }) => ({
-        ...row.record,
-        payload,
-        scope: (payload.scope ?? row.record.scope) as KnowledgeRecord['scope'],
-        scopeId: (payload.scopeId ?? row.record.scopeId) as string,
-        namespace: to,
-        expiresAt: null,
-        status: 'verified' as const,
-        verifiedAt: at
-      }));
+      return planned();
     });
   } finally {
     graph.close();

@@ -3,6 +3,7 @@ import { DetectedIntent, ScoredChunk, RetrievalOptions } from './types.js';
 import { loadConfig } from '../../config/index.js';
 import path from 'path';
 import type { Chunk } from '../storage/types.js';
+import { compareStrings } from '../../utils/compare.js';
 
 const RRF_K = 60;
 /** Max classes whose children are expanded per identifier (Strategy 2). */
@@ -69,7 +70,7 @@ export function reciprocalRankFusion(
   // Use chunk ID as a stable tiebreaker so equal-score chunks sort consistently.
   return Array.from(fused.values())
     .map((c) => ({ ...c, score: c.score * 100 }))
-    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+    .sort((a, b) => b.score - a.score || compareStrings(a.id, b.id));
 }
 
 function rankByBm25(chunks: CandidateChunk[]): ScoredChunk[] {
@@ -77,7 +78,7 @@ function rankByBm25(chunks: CandidateChunk[]): ScoredChunk[] {
     ...c,
     score: typeof c.score === 'number' ? c.score : chunks.length - i
   })) as ScoredChunk[];
-  scored.sort((a, b) => (b.score || 0) - (a.score || 0) || a.id.localeCompare(b.id));
+  scored.sort((a, b) => (b.score || 0) - (a.score || 0) || compareStrings(a.id, b.id));
   return scored;
 }
 
@@ -257,7 +258,9 @@ export class KeywordMatcher {
         // Prefer longer/more specific class names (SessionStore before Session)
         const classHits = symbolHits
           .filter((h) => (h.symbolKind === 'class' || h.symbolKind === 'struct') && h.symbolName)
-          .sort((a, b) => b.symbolName!.length - a.symbolName!.length || a.id.localeCompare(b.id));
+          .sort(
+            (a, b) => b.symbolName!.length - a.symbolName!.length || compareStrings(a.id, b.id)
+          );
         for (const hit of classHits) {
           if (expanded >= MAX_CLASS_EXPAND_PER_ID) break;
           exactSymbolHits.push(
@@ -418,7 +421,9 @@ export class KeywordMatcher {
         let expanded = 0;
         const classHits = exact
           .filter((h) => (h.symbolKind === 'class' || h.symbolKind === 'struct') && h.symbolName)
-          .sort((a, b) => b.symbolName!.length - a.symbolName!.length || a.id.localeCompare(b.id));
+          .sort(
+            (a, b) => b.symbolName!.length - a.symbolName!.length || compareStrings(a.id, b.id)
+          );
         for (const hit of classHits) {
           if (expanded >= MAX_CLASS_EXPAND_PER_ID) break;
           exactHits.push(

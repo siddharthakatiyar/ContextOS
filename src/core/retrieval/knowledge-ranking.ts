@@ -1,5 +1,5 @@
 import { compactKnowledgeMetadata } from '../knowledge/write-context.js';
-import type { GraphStore, Evidence } from '../knowledge/graph-store.js';
+import type { GraphStore, Evidence, VerifiedFact } from '../knowledge/graph-store.js';
 import type { KnowledgeFact } from '../memory/knowledge-store.js';
 import type { WorkspaceRuntime } from '../workspace/runtime.js';
 import { entityRef, parseRef } from '../workspace/identity.js';
@@ -7,6 +7,7 @@ import { estimateTokens } from '../../utils/tokens.js';
 import type { RetrievalResult, ScoredChunk } from './types.js';
 import { ChunksRepo } from '../storage/chunks-repo.js';
 import { buildLinkScope } from '../knowledge/link-scope.js';
+import { compareStrings } from '../../utils/compare.js';
 
 const STOP = new Set(
   'a an and are as at be by do does for from how in is it of on or repo repos repository repositories should the to use uses what when where which who with all'.split(
@@ -120,6 +121,16 @@ export function rankSavedKnowledge(
     (projectId) => runtime.registry.linkGroupProjectIds(projectId),
     scope.activeRepoId
   );
+  const sourceId = (fact: VerifiedFact) =>
+    fact.scope === 'project' && fact.provenance === 'user'
+      ? linked.anchors[fact.scopeId]
+      : fact.scope === 'group' && fact.provenance === 'user'
+        ? (sources.find((s) => s.repoId === scope.activeRepoId) ?? sources[0]).repoId
+        : fact.viewIds[0];
+  const overviewMatch = (fact: VerifiedFact) =>
+    broad &&
+    ['role', 'overview'].includes(fact.category ?? '') &&
+    namedSources.some((s) => s.repoId === sourceId(fact));
   const facts = graph.searchFacts(prompt, {
     viewIds,
     projectIds: linked.projectIds,
@@ -129,48 +140,24 @@ export function rankSavedKnowledge(
     // reader's portable check must never be surfaced unless the caller asked for stale.
     linkedIncludeStale: Boolean(options.includeStale),
     limit: Number.MAX_SAFE_INTEGER,
-    linked
+    linked,
+    overviewMatch
   });
-  // Role text need not repeat its repository name. Keep per-repository anchors
-  // discoverable by ownership on broad questions without widening the scope.
-  if (broad) {
-    const seen = new Set(facts.map((fact) => fact.id));
-    for (const fact of graph.exportKnowledge(viewIds, true).facts) {
-      if (seen.has(fact.id) || !['role', 'overview'].includes(fact.category ?? '')) continue;
-      const allowed =
-        fact.scope === 'view'
-          ? viewIds.includes(fact.scopeId)
-          : fact.scope === 'project'
-            ? sources.some((s) => s.projectId === fact.scopeId)
-            : fact.scopeId === (scope.groupId ?? scope.workspaceId);
-      if (allowed && fact.viewIds.some((id) => namedSources.some((s) => s.repoId === id)))
-        facts.push(fact);
-    }
-  }
   const needsReview = facts.filter((fact) => fact.staleReason?.startsWith('needs review:')).length;
   if (needsReview)
     result.knowledgeHealth = `${needsReview} user decision(s) need review; run contextos verify`;
   for (const fact of facts) {
     if (!options.includeProposed && fact.status === 'proposed') continue;
-    const source =
-      fact.scope === 'project' && fact.provenance === 'user'
-        ? sources.find((s) => s.repoId === linked.anchors[fact.scopeId])
-        : fact.scope === 'group' && fact.provenance === 'user'
-          ? (sources.find((s) => s.repoId === scope.activeRepoId) ?? sources[0])
-          : sources.find((s) => s.repoId === fact.viewIds[0]);
+    const source = sources.find((s) => s.repoId === sourceId(fact));
     if (!source) continue;
     const status = fact.status ?? 'verified';
-    const anchor =
-      broad &&
-      ['role', 'overview'].includes(fact.category ?? '') &&
-      namedSources.some((s) => s.repoId === source.repoId);
     make(
       entityRef(source.repoId, 'fact', fact.id),
       fact.content +
         (fact.evidence.length ? '\nEvidence: ' + fact.evidence.map((e) => e.ref).join(', ') : ''),
       source.repoId,
       status,
-      (anchor ? 6 : 0) + knowledgeRelevance(prompt, fact.content),
+      (overviewMatch(fact) ? 6 : 0) + knowledgeRelevance(prompt, fact.content),
       fact.evidence,
       `${status} knowledge`,
       compactKnowledgeMetadata({
@@ -261,7 +248,7 @@ export function rankSavedKnowledge(
     (a, b) =>
       state(a.status) - state(b.status) ||
       b.relevance - a.relevance ||
-      a.chunk.id.localeCompare(b.chunk.id)
+      compareStrings(a.chunk.id, b.chunk.id)
   );
   const raw = result.chunks.filter((c) => c.sourceFile !== 'memory.fact');
   const maxRaw = Math.max(10, ...raw.map((c) => c.score));
@@ -284,7 +271,7 @@ export function rankSavedKnowledge(
       (a, b) =>
         Number(a.status === 'stale') - Number(b.status === 'stale') ||
         b.score - a.score ||
-        a.id.localeCompare(b.id)
+        compareStrings(a.id, b.id)
     )
     .slice(0, runtime.get(sources[0]).config.maxRetrievalResults);
   result.knowledgeLinks = [
@@ -293,7 +280,7 @@ export function rankSavedKnowledge(
     (a, b) =>
       state(a.status ?? 'verified') - state(b.status ?? 'verified') ||
       knowledgeRelevance(prompt, b.rationale) - knowledgeRelevance(prompt, a.rationale) ||
-      a.id.localeCompare(b.id)
+      compareStrings(a.id, b.id)
   );
   if (result.explanation)
     for (const chunk of result.chunks) {

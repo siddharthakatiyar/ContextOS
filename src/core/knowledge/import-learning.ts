@@ -7,6 +7,7 @@ import { KnowledgeInspector } from './inspector.js';
 import type { RepositorySource } from '../workspace/registry.js';
 import type { ScoredChunk } from '../retrieval/types.js';
 import { entityRef, parseRef } from '../workspace/identity.js';
+import { compareStrings } from '../../utils/compare.js';
 
 export interface LinkSuggestion {
   source: string;
@@ -44,7 +45,7 @@ export async function learnRetrievedImports(
   let attempts = 0;
   for (const chunk of chunks
     .slice()
-    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))) {
+    .sort((a, b) => b.score - a.score || compareStrings(a.id, b.id))) {
     signal?.throwIfAborted();
     const parsed = parseRef(chunk.id);
     const view = views.find((item) => item.repoId === parsed?.repoId);

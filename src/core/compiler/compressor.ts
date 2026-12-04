@@ -3,6 +3,7 @@ import { estimateTokens as estimateTokensExact } from '../../utils/tokens.js';
 const estimateTokens = (text: string) => estimateTokensExact(text, true);
 import { loadConfig } from '../../config/index.js';
 import { globalSentRegistry } from '../session/sent-registry.js';
+import { compareStrings } from '../../utils/compare.js';
 
 export interface CompressOptions {
   sentRegistry?: import('../session/sent-registry.js').SentRegistry | null;
@@ -806,7 +807,7 @@ export function pickPrimaries(
   });
 
   scoredCandidates.sort(
-    (a, b) => b.leadScore - a.leadScore || a.chunk.id.localeCompare(b.chunk.id)
+    (a, b) => b.leadScore - a.leadScore || compareStrings(a.chunk.id, b.chunk.id)
   );
 
   const byFile = new Map<string, number>();
@@ -837,7 +838,7 @@ export function pickPrimaries(
           c.sourceFile === giant.sourceFile &&
           c.parentSymbol === giant.symbolName
       )
-      .sort((a, b) => (b.score || 0) - (a.score || 0) || a.id.localeCompare(b.id))
+      .sort((a, b) => (b.score || 0) - (a.score || 0) || compareStrings(a.id, b.id))
       .slice(0, 3);
     if (!exactSymbol && wontFit && rankedSegs.length >= 1) {
       primary = [
@@ -889,7 +890,7 @@ export function collectCompanions(
     );
     sameFile.sort(
       (a, b) =>
-        Number(contentHitsSignal(b)) - Number(contentHitsSignal(a)) || a.id.localeCompare(b.id)
+        Number(contentHitsSignal(b)) - Number(contentHitsSignal(a)) || compareStrings(a.id, b.id)
     );
     for (const s of sameFile) {
       tryPushCompanion(s);

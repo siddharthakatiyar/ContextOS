@@ -272,6 +272,120 @@ describe('review, scope, deduplication and forget across the link group', () => 
   }, 120_000);
 });
 
+describe('linked knowledge review regressions', () => {
+  const saveFree = (client: Client, extra: Record<string, unknown> = {}) =>
+    call(client, 'ctx_remember', { scope: 'project', provenance: 'user', content: FREE, ...extra });
+  const review = async (extra: Record<string, unknown> = {}) =>
+    (await call(b, 'ctx_review', { action: 'list', verbose: true, ...extra })).structuredContent;
+  const factRow = (root: string) => {
+    const { projectId } = view(root);
+    return rows('verified_facts').find(
+      (row) => JSON.parse(row.payload as string).scopeId === projectId
+    )!;
+  };
+  async function saveExpired(client: Client, root: string) {
+    await saveFree(client, { expires_at: Date.now() + 60_000 });
+    // Advance the stored expiry so both the MCP server and the CLI subprocess see it as elapsed.
+    const db = new Database(path.join(home, 'graph.db'));
+    try {
+      db.prepare('UPDATE verified_facts SET expires_at=? WHERE id=?').run(
+        Date.now() - 1,
+        factRow(root).id
+      );
+    } finally {
+      db.close();
+    }
+  }
+
+  it('rechecks the same repository query after reader evidence changes before reindexing', async () => {
+    await saveEvidenceDecision(a, rootA);
+    const prompt = 'retry policy backoff jitter';
+    expect(await context(b, prompt)).toContain('with jitter');
+    fs.writeFileSync(path.join(rootB, 'policy.ts'), 'export const retryPolicy = 2;\n');
+    expect(await context(b, prompt)).not.toContain('with jitter');
+  });
+
+  it('preserves destination code provenance and evidence on identity import conflicts', async () => {
+    await saveFree(a);
+    const { ref, generation, source } = chunkRef(rootB, 'retryPolicy');
+    await saveFree(b, {
+      provenance: 'code',
+      evidence: [ref],
+      expected_generations: { [source.repoId]: generation }
+    });
+    const before = factRow(rootB);
+    const out = path.join(temp, 'a.json');
+    cli(rootA, 'export', out);
+    cli(rootB, 'import', out, '--by-identity');
+    expect(factRow(rootB)).toEqual(before);
+  });
+
+  it('verifies reader evidence after the writer checkout goes offline', async () => {
+    await saveEvidenceDecision(a, rootA);
+    expect(await context(b, 'retry policy backoff jitter')).toContain('with jitter');
+    fs.renameSync(rootA, path.join(temp, 'offline'));
+    expect(await context(b, 'retry policy backoff jitter decision')).toContain('with jitter');
+  });
+
+  it('checks explicit identity imports even when the source and destination view IDs match', async () => {
+    await saveEvidenceDecision(b, rootB);
+    const out = path.join(temp, 'b.json');
+    cli(rootB, 'export', out);
+    const archive = JSON.parse(fs.readFileSync(out, 'utf8'));
+    archive.projectIdentity.canonical = 'remote:v1:github.com/Other/Repo';
+    fs.writeFileSync(out, JSON.stringify(archive));
+    await call(b, 'ctx_forget', { id: factRow(rootB).id });
+    expect(() => cli(rootB, 'import', out, '--by-identity')).toThrow(
+      /no project identity matching/
+    );
+    expect(rows('verified_facts')).toHaveLength(0);
+  });
+
+  it('lists current CLI review records when an unselected linked writer has an expired decision', async () => {
+    await saveExpired(a, rootA);
+    const current = 'Audit decision: require a current approval';
+    await saveFree(b, { content: current });
+    const output = cli(rootB, 'review', 'list', '--scope', 'project:api-2', '--json');
+    expect(text(JSON.parse(output))).toContain(current);
+    expect(text(JSON.parse(output))).not.toContain(FREE);
+    expect(factRow(rootA)).toBeDefined();
+  });
+
+  it('deduplicates equal decisions when both linked clones are selected', async () => {
+    await saveFree(a);
+    await saveFree(b);
+    expect(await review({ all_repos: true })).toMatchObject({ total: 1 });
+  });
+
+  it('anchors review to the selected reader view while preserving ownership and evidence', async () => {
+    await saveEvidenceDecision(a, rootA);
+    const origin = view(rootA);
+    expect(await review()).toMatchObject({
+      records: [
+        {
+          scopeId: origin.projectId,
+          viewIds: [view(rootB).repoId],
+          evidence: [{ viewId: origin.repoId }],
+          payload: { viewIds: [origin.repoId] }
+        }
+      ]
+    });
+  });
+
+  it('finds a linked role by the reader repository name without role text overlap', async () => {
+    const role = 'Handles confidential payroll reconciliation';
+    await saveFree(a, { category: 'role', content: role });
+    expect(await context(a, 'What does api do')).toContain(role);
+    expect(await context(b, 'What does api-2 do')).toContain(role);
+  });
+
+  it('shows the surviving linked record when the reader copy expires', async () => {
+    await saveFree(a);
+    await saveExpired(b, rootB);
+    expect(await review()).toMatchObject({ total: 1, records: [{ id: factRow(rootA).id }] });
+  });
+});
+
 describe('link-scope helpers', () => {
   it('only expands linked projects and anchors cross-clone facts to the reader view', () => {
     const sources = [

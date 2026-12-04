@@ -64,7 +64,9 @@ export class Indexer {
     db: DB,
     rootDir?: string,
     configuredIgnorePatterns: readonly string[] = [],
-    private readonly assertCurrent?: () => void
+    private readonly assertCurrent?: () => void,
+    /** Where the configuration is read from when it differs from `rootDir` (virtual roots). */
+    private readonly configRoot?: string
   ) {
     this.chunksRepo = new ChunksRepo(db.getInstance());
     this.filesRepo = new FilesRepo(db.getInstance());
@@ -197,7 +199,42 @@ export class Indexer {
       };
     }
 
-    const config = loadConfig({ cwd: this.rootDir });
+    return this.indexContentNow(filePath, content, layer, workspaceName, signal, startTime);
+  }
+
+  /**
+   * Index content that was not read from the working tree (for example a Git
+   * blob at a pinned commit). `filePath` is the virtual absolute path the
+   * chunks are stored under and must lie inside the indexer root. The caller
+   * owns ignore, size and binary checks.
+   */
+  public indexContent(
+    filePath: string,
+    content: string,
+    layer: Layer,
+    workspaceName?: string,
+    signal?: AbortSignal
+  ): Promise<IndexStats> {
+    const resolved = path.resolve(filePath);
+    if (!isInsideWorkspace(resolved, this.rootDir)) {
+      return Promise.reject(
+        new Error(`Path traversal blocked: ${filePath} is outside workspace root (${this.rootDir})`)
+      );
+    }
+    return this.serializeFile(resolved, () =>
+      this.indexContentNow(resolved, content, layer, workspaceName, signal, Date.now())
+    );
+  }
+
+  private async indexContentNow(
+    filePath: string,
+    content: string,
+    layer: Layer,
+    workspaceName: string | undefined,
+    signal: AbortSignal | undefined,
+    startTime: number
+  ): Promise<IndexStats> {
+    const config = loadConfig({ cwd: this.configRoot ?? this.rootDir });
     const infra = parseInfra(filePath, content);
     // Infra-only hashes invalidate old partial/raw chunks without changing code/doc hashes.
     const hash = indexFileHash(filePath, content, config.indexing?.infra !== false);
@@ -216,7 +253,8 @@ export class Indexer {
       layer,
       workspaceName,
       maxChunkTokens: config.maxChunkTokens,
-      maxSymbolChunkTokens: config.maxSymbolChunkTokens
+      maxSymbolChunkTokens: config.maxSymbolChunkTokens,
+      rootDir: this.rootDir
     };
     const ext = path.extname(filePath).toLowerCase();
     const isMarkdown = ext === '.md';

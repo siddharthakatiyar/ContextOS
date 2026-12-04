@@ -1,5 +1,16 @@
 # Upgrading ContextOS
 
+## Unreleased (promote-on-merge follow-ups)
+
+No schema migration. Two behaviour changes:
+
+- **`File Structure` chunk hashes are now checkout-independent.** The hash (and the displayed `File: ...` line) used the absolute file path; it now uses the repo-relative path. Unchanged files keep their old hash until they are next indexed (edited, or `contextos reindex`), so nothing is rewritten on upgrade and nothing crashes. Evidence anchored on a `File Structure` chunk (for example file-level import links) goes stale once, when its file is reindexed, and is then reported by `contextos verify` like any other changed evidence; re-save it if you still need it. Evidence on symbol and whole-file chunks is unaffected. Until both checkouts are reindexed, promote-on-merge keeps dropping `File Structure` evidence as `content changed`.
+- **Expired task records are kept for 7 days.** The expiry sweep no longer deletes expired `task:` records until 168 hours after they expire (they stay hidden from retrieval), so promote-on-merge can still promote them. Other expired records are deleted as before.
+
+## Unreleased (commit-pinned views, experimental)
+
+No migration. Commit-pinned views are opt-in (`contextos commit index <rev>`) and stored in a new `projects/<id>/commits/<sha>/index.db`, separate from branch and worktree views, so existing indexes, the registry and knowledge are untouched. Older versions ignore the directory. To free the space, run `contextos commit remove <rev>` or delete the `commits/` directory; they are rebuildable from Git.
+
 ## Unreleased (byte-stable output)
 
 No migration. Two small, intentional output differences: `get_context` ranking uses recency relative to the newest candidate chunk rather than the current time, so results can order slightly differently than before (and no longer drift with the clock), and the JSON emitted by `ctx_*` tools now has alphabetically sorted keys. Tool input schemas are unchanged and the JSON content is the same; only key order differs, so clients that parse JSON are unaffected. To also make results independent of feedback and session history, set `deterministicOutput: true`; see [docs/DETERMINISM.md](docs/DETERMINISM.md).

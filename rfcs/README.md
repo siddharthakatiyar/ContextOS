@@ -60,5 +60,6 @@ Statements about current behaviour cite the files and functions they come from. 
 | [0002](0002-streamable-http-transport.md)      | Streamable HTTP MCP transport  | Draft    |
 | [0003](0003-principals-and-token-scopes.md)    | Principals and token scopes    | Draft    |
 | [0004](0004-deterministic-context-packs.md)    | Deterministic context packs    | Draft    |
+| [0006](0006-commit-pinned-views.md)            | Commit-pinned views            | Draft    |
 
-Dependencies: 0003 depends on 0002 for remote use but also applies to local stdio. 0004 depends on 0001 and on commit-pinned views, which need their own RFC.
+Dependencies: 0003 depends on 0002 for remote use but also applies to local stdio. 0004 depends on 0001 and, for commit-pinned packs, on 0006 (commit-pinned views).

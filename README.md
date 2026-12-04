@@ -108,6 +108,7 @@ After `contextos init`, agents use the `ctx_maintain` MCP tool for routine maint
 | `status`                 | read        | Show index readiness, knowledge health, backup age and maintenance policy. |
 | `task_list`              | read        | List tasks with saved knowledge counts.                                    |
 | `task_rollback`          | destructive | Remove a task’s saved knowledge while preserving user decisions.           |
+| `task_promote`           | destructive | Experimental: promote a merged task’s still-valid knowledge to project.    |
 | `verify`                 | read        | Check saved knowledge against current evidence.                            |
 | `verify_apply`           | destructive | Persist evidence verification changes.                                     |
 | `group_assign`           | destructive | Experimental: create a group, add or remove registered projects.           |
@@ -138,6 +139,7 @@ contextos review list --status proposed
 contextos review accept <knowledge-id>
 contextos task list
 contextos task rollback <task-id> --dry-run
+contextos task promote <task-id> --merge-commit <sha>   # experimental, see docs/PROMOTE_ON_MERGE.md
 contextos infra import --dry-run
 contextos infra import
 contextos infra list
@@ -618,6 +620,7 @@ contextos upgrade --dry-run    # Print a portable manual upgrade plan without ch
 contextos updates policy      # Show the per-user update setting (auto-patch by default)
 contextos updates policy notify     # Disable automatic patch updates
 contextos updates policy auto-patch # Enable automatic patch updates
+contextos tools schema --provider gemini --flat --check # Tool schemas per provider API (experimental)
 contextos watch                # Live re-index on file changes
 ```
 
