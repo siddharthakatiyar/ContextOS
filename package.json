@@ -56,7 +56,7 @@
   "author": "Siddhartha Katiyar",
   "license": "MIT",
   "dependencies": {
-    "@huggingface/transformers": "4.3.0",
+    "@huggingface/transformers": "4.3.2",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "better-sqlite3": "^12.10.0",
     "chalk": "^5.6.2",
@@ -65,14 +65,14 @@
     "commander": "^15.0.0",
     "glob": "^14.0.2",
     "gpt-tokenizer": "^3.4.0",
-    "ignore": "7.0.9",
+    "ignore": "7.0.17",
     "js-yaml": "4.3.2",
     "minimatch": "^11.0.1",
     "ora": "^9.4.0",
     "sqlite-vec": "^0.1.9",
     "tree-sitter-wasms": "^0.1.13",
     "update-notifier": "^7.3.1",
-    "web-tree-sitter": "^0.22.6",
+    "web-tree-sitter": "^0.27.2",
     "zod": "^4.4.3"
   },
   "overrides": {
