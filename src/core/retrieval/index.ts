@@ -14,11 +14,12 @@ import {
 } from './types.js';
 import { loadConfig } from '../../config/index.js';
 import { isEmbeddingsAvailable, searchEmbeddingChunks } from '../embeddings/index.js';
+import { compareStrings } from '../../utils/compare.js';
 
 export * from './types.js';
 
 export function deduplicateChunks(scored: ScoredChunk[]): ScoredChunk[] {
-  scored.sort((a, b) => (b.score || 0) - (a.score || 0) || a.id.localeCompare(b.id));
+  scored.sort((a, b) => (b.score || 0) - (a.score || 0) || compareStrings(a.id, b.id));
   const uniqueChunks: ScoredChunk[] = [];
   const seenHashes = new Set<string>();
   for (const c of scored) {
@@ -195,7 +196,7 @@ export class RetrievalEngine {
         });
       }
     }
-    directMatches.sort((a, b) => (b.score || 0) - (a.score || 0) || a.id.localeCompare(b.id));
+    directMatches.sort((a, b) => (b.score || 0) - (a.score || 0) || compareStrings(a.id, b.id));
 
     // Keyword confidence: top-score margin + hit count (gates emb fallback)
     const topScore = directMatches[0]?.score || 0;
@@ -244,7 +245,7 @@ export class RetrievalEngine {
       /^[a-z]+(?:[A-Z][a-z]+)+$|^[a-z]+(?:_[a-z]+)+$|^[a-z]+(?:\.[a-z]+)+$/.test(k);
 
     // Only extract identifier-shaped keywords from top matches (not generic words)
-    directMatches.sort((a, b) => (b.score || 0) - (a.score || 0) || a.id.localeCompare(b.id));
+    directMatches.sort((a, b) => (b.score || 0) - (a.score || 0) || compareStrings(a.id, b.id));
     // Step 3 (cont.): Graph expansion
     let expandedEntities: ExpandedEntity[] = [];
     if (pipeline.graphExpansion !== false) {
@@ -342,7 +343,7 @@ export class RetrievalEngine {
 
     // Fetch feedback adjustments if not provided in opts
     let adjustments = opts?.feedbackAdjustments;
-    if (this.config?.deterministicOutput) adjustments = {};
+    if (this.config?.deterministicOutput || opts?.deterministic) adjustments = {};
     else if (!adjustments && this.primaryChunksRepo) {
       adjustments = this.primaryChunksRepo.getFeedbackAdjustments(chunkIds);
     }
@@ -363,6 +364,7 @@ export class RetrievalEngine {
       matchTokens,
       identifiers: intent.identifiers,
       diversityFilter: pipeline.diversityFilter !== false,
+      recency: opts?.deterministic ? false : undefined,
       ...(scoreSignals
         ? { onSignals: (id: string, signals: ScoringSignals) => scoreSignals.set(id, signals) }
         : {})
@@ -419,7 +421,7 @@ export class RetrievalEngine {
           (t) => t.length >= 5 && b.content.toLowerCase().includes(t)
         ).length;
         if (aHits !== bHits) return bHits - aHits;
-        return (b.score || 0) - (a.score || 0) || a.id.localeCompare(b.id);
+        return (b.score || 0) - (a.score || 0) || compareStrings(a.id, b.id);
       })
       .slice(0, 4);
     const segIds = new Set(segs.map((s) => s.id));

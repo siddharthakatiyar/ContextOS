@@ -1,6 +1,6 @@
 # Context-pack contract (draft)
 
-**Status: draft. Not implemented.** This directory holds the JSON Schema and
+**Status: draft; experimental implementation.** `contextos pack` and `contextos pack verify` implement commit-pinned mode (see [docs/CONTEXT_PACKS.md](../docs/CONTEXT_PACKS.md)); facts and links are returned empty until RFC 0006 defines knowledge at a commit. This directory holds the JSON Schema and
 examples for the deterministic context-pack operation specified in
 [RFC 0004](../rfcs/0004-deterministic-context-packs.md). RFC 0004 is normative;
 this schema is its machine-checkable form. `ctx_pack`, `contextos pack` and the

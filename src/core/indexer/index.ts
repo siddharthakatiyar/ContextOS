@@ -64,7 +64,9 @@ export class Indexer {
     db: DB,
     rootDir?: string,
     configuredIgnorePatterns: readonly string[] = [],
-    private readonly assertCurrent?: () => void
+    private readonly assertCurrent?: () => void,
+    /** Where the configuration is read from when it differs from `rootDir` (virtual roots). */
+    private readonly configRoot?: string
   ) {
     this.chunksRepo = new ChunksRepo(db.getInstance());
     this.filesRepo = new FilesRepo(db.getInstance());
@@ -232,7 +234,7 @@ export class Indexer {
     signal: AbortSignal | undefined,
     startTime: number
   ): Promise<IndexStats> {
-    const config = loadConfig({ cwd: this.rootDir });
+    const config = loadConfig({ cwd: this.configRoot ?? this.rootDir });
     const infra = parseInfra(filePath, content);
     // Infra-only hashes invalidate old partial/raw chunks without changing code/doc hashes.
     const hash = indexFileHash(filePath, content, config.indexing?.infra !== false);
