@@ -63,7 +63,19 @@ third-party material that deserves an explicit release check:
 | `@huggingface/transformers`                                  | 4.3.0             | Apache-2.0                                                                           | [Transformers.js license](https://github.com/huggingface/transformers.js/blob/main/LICENSE)                                                                 |
 | `sharp` and `@img/sharp-linux-x64`                           | 0.35.5            | Apache-2.0                                                                           | [sharp repository](https://github.com/lovell/sharp)                                                                                                         |
 | `@img/sharp-libvips-linux-x64` and musl variant              | 1.3.4             | LGPL-3.0-or-later in package metadata                                                | [sharp-libvips third-party notices](https://github.com/lovell/sharp-libvips/blob/main/THIRD-PARTY-NOTICES.md); [libvips project](https://www.libvips.org/)  |
-| `tree-sitter-wasms`                                          | 0.1.13            | Unlicense                                                                            | [tree-sitter-wasms package](https://www.npmjs.com/package/tree-sitter-wasms)                                                                                |
+| `web-tree-sitter` | 0.27.2 | MIT | [Tree-sitter](https://github.com/tree-sitter/tree-sitter) |
+| `@lumis-sh/wasm-c` | 0.26.5 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-c/v/0.26.5) |
+| `@lumis-sh/wasm-cpp` | 0.26.4 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-cpp/v/0.26.4) |
+| `@lumis-sh/wasm-csharp` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-csharp/v/0.26.7) |
+| `@lumis-sh/wasm-go` | 0.26.6 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-go/v/0.26.6) |
+| `@lumis-sh/wasm-java` | 0.26.5 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-java/v/0.26.5) |
+| `@lumis-sh/wasm-kotlin` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-kotlin/v/0.26.7) |
+| `@lumis-sh/wasm-python` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-python/v/0.26.7) |
+| `@lumis-sh/wasm-ruby` | 0.26.6 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-ruby/v/0.26.6) |
+| `@lumis-sh/wasm-rust` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-rust/v/0.26.7) |
+| `@lumis-sh/wasm-swift` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-swift/v/0.26.7) |
+| `@lumis-sh/wasm-tsx` | 0.26.5 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-tsx/v/0.26.5) |
+| `@lumis-sh/wasm-typescript` | 0.26.5 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-typescript/v/0.26.5) |
 
 The `sharp` and libvips packages are transitive dependencies of the
 Transformers package. ContextOS's embedding path processes text and does not

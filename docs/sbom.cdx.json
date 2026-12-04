@@ -3922,6 +3922,270 @@
       ]
     },
     {
+      "bom-ref": "@lumis-sh/wasm-c@0.26.5",
+      "type": "library",
+      "name": "@lumis-sh/wasm-c",
+      "version": "0.26.5",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-c@0.26.5",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-c"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-cpp@0.26.4",
+      "type": "library",
+      "name": "@lumis-sh/wasm-cpp",
+      "version": "0.26.4",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-cpp@0.26.4",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-cpp"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-csharp@0.26.7",
+      "type": "library",
+      "name": "@lumis-sh/wasm-csharp",
+      "version": "0.26.7",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-csharp@0.26.7",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-csharp"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-go@0.26.6",
+      "type": "library",
+      "name": "@lumis-sh/wasm-go",
+      "version": "0.26.6",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-go@0.26.6",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-go"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-java@0.26.5",
+      "type": "library",
+      "name": "@lumis-sh/wasm-java",
+      "version": "0.26.5",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-java@0.26.5",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-java"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-kotlin@0.26.7",
+      "type": "library",
+      "name": "@lumis-sh/wasm-kotlin",
+      "version": "0.26.7",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-kotlin@0.26.7",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-kotlin"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-python@0.26.7",
+      "type": "library",
+      "name": "@lumis-sh/wasm-python",
+      "version": "0.26.7",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-python@0.26.7",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-python"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-ruby@0.26.6",
+      "type": "library",
+      "name": "@lumis-sh/wasm-ruby",
+      "version": "0.26.6",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-ruby@0.26.6",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-ruby"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-rust@0.26.7",
+      "type": "library",
+      "name": "@lumis-sh/wasm-rust",
+      "version": "0.26.7",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-rust@0.26.7",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-rust"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-swift@0.26.7",
+      "type": "library",
+      "name": "@lumis-sh/wasm-swift",
+      "version": "0.26.7",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-swift@0.26.7",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-swift"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-tsx@0.26.5",
+      "type": "library",
+      "name": "@lumis-sh/wasm-tsx",
+      "version": "0.26.5",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-tsx@0.26.5",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-tsx"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@lumis-sh/wasm-typescript@0.26.5",
+      "type": "library",
+      "name": "@lumis-sh/wasm-typescript",
+      "version": "0.26.5",
+      "scope": "required",
+      "purl": "pkg:npm/%40lumis-sh/wasm-typescript@0.26.5",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@lumis-sh/wasm-typescript"
+        }
+      ],
+      "externalReferences": [],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
       "bom-ref": "@humanfs/core@0.19.2",
       "type": "library",
       "name": "@humanfs/core",
@@ -22358,28 +22622,6 @@
       ]
     },
     {
-      "bom-ref": "tree-sitter-wasms@0.1.13",
-      "type": "library",
-      "name": "tree-sitter-wasms",
-      "version": "0.1.13",
-      "scope": "required",
-      "purl": "pkg:npm/tree-sitter-wasms@0.1.13",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/tree-sitter-wasms"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "Unlicense"
-          }
-        }
-      ]
-    },
-    {
       "bom-ref": "ts-api-utils@2.5.0",
       "type": "library",
       "name": "ts-api-utils",
@@ -23685,12 +23927,12 @@
       ]
     },
     {
-      "bom-ref": "web-tree-sitter@0.22.6",
+      "bom-ref": "web-tree-sitter@0.27.2",
       "type": "library",
       "name": "web-tree-sitter",
-      "version": "0.22.6",
+      "version": "0.27.2",
       "scope": "required",
-      "purl": "pkg:npm/web-tree-sitter@0.22.6",
+      "purl": "pkg:npm/web-tree-sitter@0.27.2",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -24262,6 +24504,18 @@
       "dependsOn": [
         "docs@1.3.1",
         "@huggingface/transformers@4.3.0",
+        "@lumis-sh/wasm-c@0.26.5",
+        "@lumis-sh/wasm-cpp@0.26.4",
+        "@lumis-sh/wasm-csharp@0.26.7",
+        "@lumis-sh/wasm-go@0.26.6",
+        "@lumis-sh/wasm-java@0.26.5",
+        "@lumis-sh/wasm-kotlin@0.26.7",
+        "@lumis-sh/wasm-python@0.26.7",
+        "@lumis-sh/wasm-ruby@0.26.6",
+        "@lumis-sh/wasm-rust@0.26.7",
+        "@lumis-sh/wasm-swift@0.26.7",
+        "@lumis-sh/wasm-tsx@0.26.5",
+        "@lumis-sh/wasm-typescript@0.26.5",
         "@modelcontextprotocol/sdk@1.32.1",
         "better-sqlite3@12.10.0",
         "chalk@5.6.2",
@@ -24275,9 +24529,8 @@
         "minimatch@11.0.1",
         "ora@9.4.0",
         "sqlite-vec@0.1.9",
-        "tree-sitter-wasms@0.1.13",
         "update-notifier@7.3.1",
-        "web-tree-sitter@0.22.6",
+        "web-tree-sitter@0.27.2",
         "zod@4.6.7",
         "@eslint/js@9.39.5",
         "@types/better-sqlite3@7.6.13",
@@ -25178,6 +25431,54 @@
         "onnxruntime-web@1.31.0-dev.20260914-8d85527a0",
         "sharp@0.35.5"
       ]
+    },
+    {
+      "ref": "@lumis-sh/wasm-c@0.26.5",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-cpp@0.26.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-csharp@0.26.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-go@0.26.6",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-java@0.26.5",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-kotlin@0.26.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-python@0.26.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-ruby@0.26.6",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-rust@0.26.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-swift@0.26.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-tsx@0.26.5",
+      "dependsOn": []
+    },
+    {
+      "ref": "@lumis-sh/wasm-typescript@0.26.5",
+      "dependsOn": []
     },
     {
       "ref": "@humanfs/core@0.19.2",
@@ -29580,12 +29881,6 @@
       "dependsOn": []
     },
     {
-      "ref": "tree-sitter-wasms@0.1.13",
-      "dependsOn": [
-        "tree-sitter-wasms@0.1.13"
-      ]
-    },
-    {
       "ref": "ts-api-utils@2.5.0",
       "dependsOn": [
         "typescript@6.0.3"
@@ -29901,7 +30196,7 @@
       ]
     },
     {
-      "ref": "web-tree-sitter@0.22.6",
+      "ref": "web-tree-sitter@0.27.2",
       "dependsOn": []
     },
     {
