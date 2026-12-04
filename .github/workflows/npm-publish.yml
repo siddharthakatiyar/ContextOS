@@ -26,7 +26,7 @@ jobs:
       sha256: ${{ steps.package.outputs.sha256 }}
       commit: ${{ steps.package.outputs.commit }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 0
@@ -89,7 +89,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         node: [22.x, 24.x]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.commit }}
       - uses: actions/setup-node@v4
@@ -119,7 +119,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.commit }}
       - uses: actions/setup-node@v4
