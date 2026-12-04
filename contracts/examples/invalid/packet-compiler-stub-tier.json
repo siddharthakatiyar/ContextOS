@@ -1,0 +1,42 @@
+{
+  "schema": "contextos.pack/v1",
+  "request": {
+    "schema": "contextos.pack.request/v1",
+    "project": "remote:v1:github.com/acme/api",
+    "commit": "4d07286c3f4f0f9d8f8f0e3c2b1a9c8d7e6f5a4b",
+    "query": "how are refresh tokens rotated",
+    "role": "implement",
+    "budget": { "tokens": 4000 },
+    "include": { "facts": true, "links": true, "content": true }
+  },
+  "project": {
+    "identity": "remote:v1:github.com/acme/api",
+    "commit": "4d07286c3f4f0f9d8f8f0e3c2b1a9c8d7e6f5a4b"
+  },
+  "engine": {
+    "contextos": "1.6.0",
+    "ranker": 1,
+    "chunker": 4,
+    "tokenizer": "gpt-tokenizer/o200k_base"
+  },
+  "index": {
+    "mode": "view",
+    "viewId": "9f3b2a10-4c5d-4e6f-8a7b-1c2d3e4f5a6b",
+    "generation": 42
+  },
+  "budget": { "tokens": 4000, "used": 176 },
+  "items": [
+    {
+      "kind": "chunk",
+      "path": "src/auth/refresh.ts",
+      "range": { "startByte": 1024, "endByte": 1200, "startLine": 40, "endLine": 78 },
+      "blob": "3f1c9a7b5e2d4c6a8b0d2f4e6a8c0b2d4f6a8c0e",
+      "fileSha256": "9f2c1b7d4e6a8c0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b",
+      "chunkHash": "c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6",
+      "tier": "stub"
+    }
+  ],
+  "knowledge": { "facts": [], "links": [] },
+  "omitted": { "candidates": 1, "byReason": { "budget": 0, "duplicate": 0 } },
+  "digest": "sha256:708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f"
+}
