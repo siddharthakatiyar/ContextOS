@@ -342,7 +342,7 @@ export class RetrievalEngine {
 
     // Fetch feedback adjustments if not provided in opts
     let adjustments = opts?.feedbackAdjustments;
-    if (this.config?.deterministicOutput) adjustments = {};
+    if (this.config?.deterministicOutput || opts?.deterministic) adjustments = {};
     else if (!adjustments && this.primaryChunksRepo) {
       adjustments = this.primaryChunksRepo.getFeedbackAdjustments(chunkIds);
     }
@@ -363,6 +363,7 @@ export class RetrievalEngine {
       matchTokens,
       identifiers: intent.identifiers,
       diversityFilter: pipeline.diversityFilter !== false,
+      recency: opts?.deterministic ? false : undefined,
       ...(scoreSignals
         ? { onSignals: (id: string, signals: ScoringSignals) => scoreSignals.set(id, signals) }
         : {})

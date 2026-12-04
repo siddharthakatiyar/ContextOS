@@ -34,6 +34,7 @@ New surfaces start experimental, per [`rfcs/README.md`](rfcs/README.md): they ar
 - **Agent-managed groups:** the `ctx_maintain` `group_assign` action (`args: {group, add?, remove?}`) and its preview and result fields.
 - **Per-model token budgets:** the optional `model` argument of `get_context`, `contextos query --model`, the `tokenBudget.model` configuration key, and the per-family margins in [`docs/TOKEN_BUDGETS.md`](docs/TOKEN_BUDGETS.md). Margins may be tuned in minor releases.
 - **Commit-pinned views (RFC 0006):** `contextos commit index|query|verify|list|remove`, the `projects/<id>/commits/<sha>/` on-disk layout and the per-chunk `commit`/`blobOid`/`chunkHash` fields they report. See [`docs/COMMIT_VIEWS.md`](docs/COMMIT_VIEWS.md).
+- **Context packs (RFC 0004):** `contextos pack` and `contextos pack verify`, the `contextos.pack.request/v1` and `contextos.pack/v1` documents, and the `engine.ranker` and render-text rules they depend on. Facts and links are empty until knowledge at a commit exists. See [`docs/CONTEXT_PACKS.md`](docs/CONTEXT_PACKS.md).
 - **Byte-stable output:** the `deterministicOutput` configuration key and the guarantee described in [`docs/DETERMINISM.md`](docs/DETERMINISM.md).
 
 ## Deprecation policy

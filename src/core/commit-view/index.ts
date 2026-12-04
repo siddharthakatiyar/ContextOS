@@ -17,6 +17,7 @@ import {
   projectStateDirectory
 } from '../workspace/storage-paths.js';
 import { loadConfig } from '../../config/index.js';
+import type { ContextOSConfig } from '../../config/types.js';
 import { isGeneratedFile } from '../../utils/file-heuristics.js';
 import { BlobReader, blobOidAt, listBlobs, resolveCommit } from './git-objects.js';
 
@@ -83,8 +84,28 @@ export function commitViewId(commit: string): string {
   return `commit-${commit.slice(0, 12)}`;
 }
 
-function openView(target: CommitViewTarget, commit: string): DB {
-  return new DB(commitViewDatabasePath(target.projectId, commit, target.home));
+/** Open a finished view read-only. Reads never create, migrate or checkpoint the database. */
+function openReadonly(dbPath: string): Database.Database {
+  return new Database(dbPath, { readonly: true, fileMustExist: true });
+}
+
+/** Info of the complete view at `dbPath`, or undefined when absent, incomplete or unreadable. */
+function completeInfo(dbPath: string): CommitViewInfo | undefined {
+  if (!fs.existsSync(dbPath)) return undefined;
+  let db: Database.Database | undefined;
+  try {
+    db = openReadonly(dbPath);
+    return readInfo(db, dbPath);
+  } catch {
+    return undefined;
+  } finally {
+    db?.close();
+  }
+}
+
+function removeBuild(buildPath: string): void {
+  for (const suffix of ['', '-wal', '-shm', '-journal'])
+    fs.rmSync(buildPath + suffix, { force: true });
 }
 
 function ensureSchema(db: Database.Database): void {
@@ -130,14 +151,22 @@ export async function indexCommitView(
   options: { force?: boolean; signal?: AbortSignal } = {}
 ): Promise<IndexCommitResult> {
   const { commit, tree } = resolveCommit(target.root, rev);
-  const db = openView(target, commit);
+  const finalPath = commitViewDatabasePath(target.projectId, commit, target.home);
+  const existing = completeInfo(finalPath);
+  if (existing && existing.indexerVersion === INDEXER_VERSION && !options.force)
+    return { ...existing, reused: true, skipped: 0 };
+
+  // Build into a private temporary database and rename it over the view only once it is
+  // complete, so an existing view is never mutated in place: a failed or interrupted build
+  // leaves it exactly as it was, and readers never see a half-built index.
+  const buildPath = `${finalPath}.building-${process.pid}`;
+  removeBuild(buildPath);
+  const db = new DB(buildPath);
   const reader = new BlobReader(target.root);
+  let built: IndexCommitResult | undefined;
   try {
     const raw = db.getInstance();
     ensureSchema(raw);
-    const existing = readInfo(raw, db.getInstance().name);
-    if (existing && existing.indexerVersion === INDEXER_VERSION && !options.force)
-      return { ...existing, reused: true, skipped: 0 };
 
     const viewId = commitViewId(commit);
     bindRepository(raw, viewId, target.root, {
@@ -209,12 +238,21 @@ export async function indexCommitView(
     setMeta(raw, 'indexer_version', String(INDEXER_VERSION));
     setMeta(raw, 'indexed_at', String(Date.now()));
     setMeta(raw, COMPLETE_KEY, '1');
-    const info = readInfo(raw, raw.name)!;
-    return { ...info, reused: false, skipped };
+    const info = readInfo(raw, finalPath)!;
+    // A single self-contained file: fold the write-ahead log in before the rename.
+    raw.pragma('wal_checkpoint(TRUNCATE)');
+    raw.pragma('journal_mode = DELETE');
+    built = { ...info, reused: false, skipped };
   } finally {
     reader.close();
     db.close();
+    if (!built) removeBuild(buildPath);
   }
+  // Sidecars of the view being replaced would be misapplied to the new file.
+  for (const suffix of ['-wal', '-shm', '-journal']) fs.rmSync(finalPath + suffix, { force: true });
+  fs.renameSync(buildPath, finalPath);
+  for (const suffix of ['-wal', '-shm', '-journal']) fs.rmSync(buildPath + suffix, { force: true });
+  return built;
 }
 
 /** Retrieve from the pinned view. The view must already be indexed. */
@@ -228,10 +266,8 @@ export async function queryCommitView(
   const dbPath = commitViewDatabasePath(target.projectId, commit, target.home);
   if (!fs.existsSync(dbPath))
     throw new Error(`Commit ${commit} is not indexed. Run: contextos commit index ${commit}`);
-  const db = new DB(dbPath);
+  const raw = openReadonly(dbPath);
   try {
-    const raw = db.getInstance();
-    ensureSchema(raw);
     const info = readInfo(raw, dbPath);
     if (!info)
       throw new Error(
@@ -297,7 +333,95 @@ export async function queryCommitView(
       chunks: refs
     };
   } finally {
-    db.close();
+    raw.close();
+  }
+}
+
+/** A retrieved chunk of a pinned view with the provenance a context pack records. */
+export interface CommitCandidate {
+  path: string;
+  /** 1-based, inclusive. Chunks without a line range are not candidates. */
+  startLine: number;
+  endLine: number;
+  blobOid: string;
+  chunkHash: string;
+  symbol?: string;
+  /** Final retrieval score under the deterministic profile (unrounded). */
+  score: number;
+  /** Names of the signals that contributed, from the retrieval explanation. Sorted. */
+  signals: string[];
+}
+
+/**
+ * Deterministic retrieval profile (RFC 0004): no feedback, no recency, no embeddings, no session
+ * state, no writes. The database is opened read-only. The view must already be complete.
+ */
+export async function retrieveCommitCandidates(
+  target: CommitViewTarget,
+  commit: string,
+  prompt: string,
+  options: { maxChunks: number; signal?: AbortSignal }
+): Promise<{ info: CommitViewInfo; candidates: CommitCandidate[] }> {
+  const dbPath = commitViewDatabasePath(target.projectId, commit, target.home);
+  if (!fs.existsSync(dbPath))
+    throw new Error(`Commit ${commit} is not indexed. Run: contextos commit index ${commit}`);
+  const raw = openReadonly(dbPath);
+  try {
+    const info = readInfo(raw, dbPath);
+    if (!info) throw new Error(`Commit ${commit} is not fully indexed.`);
+    const base = loadConfig({ cwd: target.root });
+    const config: ContextOSConfig = {
+      ...base,
+      deterministicOutput: true,
+      embeddingsEnabled: false,
+      embeddingsRetrieval: false,
+      pipeline: { ...base.pipeline, embeddingFusion: false }
+    };
+    const engine = new RetrievalEngine(new ChunksRepo(raw), new RelationshipsRepo(raw), config);
+    const result = await engine.retrieve(
+      prompt,
+      {
+        repoRoot: target.root,
+        selectedRepo: true,
+        deterministic: true,
+        explain: true,
+        maxChunks: options.maxChunks
+      },
+      options.signal
+    );
+    const rootDir = getMeta(raw, 'root_path') ?? target.root;
+    const blobs = new Map(
+      (
+        raw.prepare('SELECT path,blob_oid FROM commit_view_files').all() as {
+          path: string;
+          blob_oid: string;
+        }[]
+      ).map((row) => [row.path, row.blob_oid])
+    );
+    const candidates: CommitCandidate[] = [];
+    for (const chunk of result.chunks) {
+      const rel = path.relative(rootDir, chunk.sourceFile).split(path.sep).join('/');
+      const blobOid = blobs.get(rel);
+      if (!blobOid || !chunk.startLine || !chunk.endLine || chunk.endLine < chunk.startLine)
+        continue;
+      const why = result.explanation?.chunks[chunk.id];
+      const signals = new Set<string>();
+      for (const c of why?.keyword?.contributions ?? []) signals.add(`keyword:${c.strategy}`);
+      if (why?.graph) signals.add('graph');
+      candidates.push({
+        path: rel,
+        startLine: chunk.startLine,
+        endLine: chunk.endLine,
+        blobOid,
+        chunkHash: chunk.hash,
+        ...(chunk.symbolName ? { symbol: chunk.symbolName } : {}),
+        score: chunk.score ?? 0,
+        signals: [...signals].sort()
+      });
+    }
+    return { info, candidates };
+  } finally {
+    raw.close();
   }
 }
 
@@ -321,11 +445,9 @@ export async function verifyCommitView(
   const dbPath = commitViewDatabasePath(target.projectId, commit, target.home);
   if (!fs.existsSync(dbPath))
     throw new Error(`Commit ${commit} is not indexed. Run: contextos commit index ${commit}`);
-  const db = new DB(dbPath);
+  const raw = openReadonly(dbPath);
   const reader = new BlobReader(target.root);
   try {
-    const raw = db.getInstance();
-    ensureSchema(raw);
     const rootDir = getMeta(raw, 'root_path') ?? target.root;
     const config = loadConfig({ cwd: target.root });
     const infra = config.indexing?.infra !== false;
@@ -355,7 +477,7 @@ export async function verifyCommitView(
     return { commit, ok: mismatches.length === 0, checked: rows.length, mismatches };
   } finally {
     reader.close();
-    db.close();
+    raw.close();
   }
 }
 
@@ -368,7 +490,7 @@ export function listCommitViews(projectId: string, home = getContextOSHome()): C
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(name)) continue;
     const dbPath = path.join(dir, name, 'index.db');
     if (!fs.existsSync(dbPath)) continue;
-    const db = new Database(dbPath, { readonly: true });
+    const db = openReadonly(dbPath);
     try {
       const info = readInfo(db, dbPath);
       if (info) infos.push(info);

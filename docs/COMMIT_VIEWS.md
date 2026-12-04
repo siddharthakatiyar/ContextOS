@@ -31,6 +31,7 @@ A consumer that pinned a base commit can check each `blobOid` against Git withou
 
 - Content is read with `git ls-tree` and `git cat-file --batch`. The working tree, the checked-out branch and uncommitted changes are never read.
 - Only regular-file blobs are indexed. Symlinks and submodules are skipped. The configured `indexablePatterns`, `ignorePatterns` and size limits apply; the root `.gitignore` and `.contextosignore` are those of the commit. Configuration itself comes from the registered checkout, not from the commit.
-- A view is immutable. `commit index` on a complete view does nothing unless `--force` is passed or the indexer version changed. An interrupted index is not queryable until it is re-run.
+- A view is immutable. `commit index` on a complete view does nothing unless `--force` is passed or the indexer version changed. Indexing builds into a temporary database beside the view and renames it into place when complete, so a failed or interrupted build (including `--force`) leaves any existing view untouched, and a partially built view is never visible. `query`, `verify` and `list` open the view read-only.
 - Views are stored in `~/.contextos/projects/<id>/commits/<sha>/index.db`, separate from branch and worktree views. They are rebuildable and safe to delete.
+- Context packs ([CONTEXT_PACKS.md](CONTEXT_PACKS.md)) are built on these views.
 - Not yet available: facts and links at a commit, `get_context`/MCP selection of a commit, automatic eviction and incremental indexing from a parent commit.

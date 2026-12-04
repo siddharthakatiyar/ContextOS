@@ -22,6 +22,11 @@ export interface RetrievalOptions {
   explain?: boolean;
   /** Explicit repo root for foreign-workspace scoring (B27). Defaults to process.cwd(). */
   repoRoot?: string;
+  /**
+   * Deterministic profile (RFC 0004, context packs): no feedback adjustments and no recency
+   * signal, so ranking depends only on the indexed content, the query and the configuration.
+   */
+  deterministic?: boolean;
 }
 
 export interface KeywordScoreContribution {
@@ -107,6 +112,8 @@ export interface RetrievalResult {
 }
 
 export interface ScoreChunksOptions {
+  /** `false` disables the recency multiplier. Default: enabled. */
+  recency?: boolean;
   /** Original query for explicit config/filename intent in noise scoring. */
   prompt?: string;
   config?: import('../../config/types.js').ContextOSConfig;

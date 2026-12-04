@@ -328,7 +328,7 @@ export function scoreChunks(
       finalScore *= layerBoosts[chunk.layer as keyof typeof layerBoosts] ?? 1.0;
 
       // Recency: prefer newer updated_at (mild, post-fusion)
-      if (chunk.updatedAt) {
+      if (chunk.updatedAt && opts?.recency !== false) {
         const ageDays = Math.max(0, (now - chunk.updatedAt) / 86_400_000);
         finalScore *= 1 + 0.12 * Math.exp(-ageDays / 45);
       }
