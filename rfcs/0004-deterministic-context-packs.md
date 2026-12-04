@@ -3,7 +3,7 @@
 - **Status:** Draft
 - **Created:** 2026-12-04
 - **Targets:** v1.6 (experimental, HEAD-view mode); v2.0 candidate (commit-pinned mode)
-- **Depends on:** RFC 0001 (portable project identity); a future RFC for commit-pinned views
+- **Depends on:** RFC 0001 (portable project identity); RFC 0006 (commit-pinned views)
 - **Depended on by:** none
 
 ## Summary
