@@ -11,6 +11,7 @@ import { getPackageVersion } from '../../utils/version.js';
 import { assertNoSymlinkInPath, writePrivateStateFile } from '../../utils/secure-state.js';
 import {
   createUpgradeLock,
+  UpgradeLockHeldError,
   getActiveUpgradeToken,
   waitForUpgradeToFinish
 } from '../../core/updater/upgrade-lock.js';
@@ -223,10 +224,23 @@ export async function upgradeExistingProjects(
   if (!pending.length) return result;
   await waitForUpgradeToFinish();
   const inherited = getActiveUpgradeToken();
-  const lock =
-    inherited && process.env.CONTEXTOS_UPGRADE_TOKEN === inherited
-      ? undefined
-      : createUpgradeLock();
+  let lock: ReturnType<typeof createUpgradeLock> | undefined;
+  if (!(inherited && process.env.CONTEXTOS_UPGRADE_TOKEN === inherited)) {
+    // Several sessions can start at once on first use. The check above and the exclusive create
+    // below are not atomic, so losing the race is expected: wait for the winner, then either
+    // find nothing left to do or take the lock ourselves. Never fail the launch for it.
+    for (;;) {
+      try {
+        lock = createUpgradeLock();
+        break;
+      } catch (error) {
+        if (!(error instanceof UpgradeLockHeldError)) throw error;
+        await waitForUpgradeToFinish();
+        completed = readState(stateFile, revision);
+        if (roots.every((root) => completed.has(root))) return result;
+      }
+    }
+  }
   const token = lock?.token ?? inherited!;
   try {
     // Another installer may have completed setup while this process waited.

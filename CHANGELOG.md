@@ -19,6 +19,11 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 ### Fixed
 
+- Several MCP sessions starting at once on first use (after an install, an upgrade or registering projects) no longer fail with `Another ContextOS upgrade is already in progress` or `upgrade lock ... is unreadable`. A launch that loses the first-use setup race now waits for the winner and re-checks, and the unreadable-lock grace period runs from when the lock first becomes unreadable. In the benchmark 24% of launches failed before the fix and none after.
+
+### Added
+
+- **Concurrency and scale validation** (roadmap item 10): opt-in benchmark `npm run bench:scale` (`scripts/bench/concurrency-scale.mjs`) measuring many simultaneous MCP sessions, initial indexing of many repositories and worktrees, and incremental reindex, with a published report and documented limits in [validation/2026-12-05-concurrency-scale.md](validation/2026-12-05-concurrency-scale.md). Not part of `vitest run` or CI.
 - Promote-on-merge no longer loses a task's knowledge when the PR is reviewed for more than 24 hours: expired `task:` records are kept by the expiry sweep and still considered by `contextos task promote` / `task_promote` for 168 hours after expiry (`--expired-grace-hours` narrows it). Expired records stay hidden from normal retrieval.
 - `File Structure` chunk hashes now use the repo-relative path instead of the absolute one, so the same file hashes the same in every checkout and its evidence verifies across checkouts. Existing indexes pick up the new hash when a file is next indexed; evidence on `File Structure` chunks may go stale once (see UPGRADING.md).
 

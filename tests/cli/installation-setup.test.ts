@@ -90,6 +90,24 @@ describe('automatic existing-project setup', () => {
     expect(log).not.toHaveBeenCalled();
     expect(fs.existsSync(path.join(home, '.contextos', 'upgrade.lock'))).toBe(false);
   });
+  it('lets concurrent first-use launches wait for the setup winner instead of failing', async () => {
+    legacy();
+    const log = vi.fn();
+    // Every launch passes the "no upgrade running" check before any of them creates the lock.
+    const launches = await Promise.allSettled(
+      Array.from({ length: 6 }, () => upgradeExistingProjects({ cwd: project, log }))
+    );
+    expect(launches.filter((launch) => launch.status === 'rejected')).toEqual([]);
+    const results = launches.map(
+      (launch) =>
+        (launch as PromiseFulfilledResult<Awaited<ReturnType<typeof upgradeExistingProjects>>>)
+          .value
+    );
+    expect(results.flatMap((result) => result.errors)).toEqual([]);
+    // Exactly one launch performed the setup; the rest found it complete.
+    expect(results.filter((result) => result.updated.length > 0)).toHaveLength(1);
+    expect(fs.existsSync(path.join(home, '.contextos', 'upgrade.lock'))).toBe(false);
+  });
   it('preserves memberships and explicit MCP configuration when refreshing known projects', async () => {
     const registry = new WorkspaceRegistry();
     registry.ensureGroup('payments');

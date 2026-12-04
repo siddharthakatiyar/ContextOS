@@ -1,0 +1,229 @@
+# ContextOS concurrency and scale validation (roadmap item 10, v1.4)
+
+Measured on 2026-12-05 against `main` at `2df1785` (package 1.3.1) plus the two small fixes in this
+change. Reproduce with `npm run build && npm run bench:scale -- --help`
+([`scripts/bench/concurrency-scale.mjs`](../scripts/bench/concurrency-scale.mjs)). The benchmark is opt-in;
+it is not part of `vitest run` or CI.
+
+Raw results: [`2026-12-05-concurrency-scale/`](2026-12-05-concurrency-scale/) (paths and user names redacted).
+
+## Summary
+
+| Question | Result |
+| --- | --- |
+| Lost or duplicated writes under concurrency | **None.** 16,159 acknowledged `ctx_remember` / `ctx_link` writes over 28 runs (8 to 128 sessions): 0 lost, 0 duplicated, 0 persisted-despite-error, `PRAGMA integrity_check` ok every run. Identical writes raced by up to 32 sessions collapsed to exactly one row. |
+| SQLite busy/lock errors reaching clients | **0** (also 0 in the daemon log). |
+| Throughput ceiling | The daemon is single-threaded and saturates one core. A 77-checkout group sustains **about 6 to 9 operations/s** (view-scoped mix), almost independent of session count; an 8-repo group sustains about 14 to 42 ops/s. Latency therefore grows linearly with concurrent sessions. |
+| Initial indexing | 60 repos + 17 worktrees (7,003 files, 70,401 chunks): **138 s serial, 47 s with 4 parallel `repo add`**, no failures, ≤ 338 MiB peak RSS per process, 209 MB on disk. |
+| Incremental reindex | Live (watched) edit to searchable: **p50 0.8 s (8 repos), 1.6 s (32 repos)**; catch-up for edits in all 60 repos after downtime: 17 s after 60 sessions connect. |
+| Bugs | One fixed (concurrent first use failed up to 31% of launches). Four larger issues are listed below, unfixed. |
+
+## Machine and conditions
+
+| | |
+| --- | --- |
+| Hardware | Apple M4 laptop, 10 logical CPUs, 16 GiB RAM, local SSD |
+| OS / runtime | macOS (Darwin 25.6.0, arm64), Node v22.21.1 |
+| Embeddings | Disabled (`CONTEXTOS_EMBEDDINGS=0`); retrieval is keyword/graph only |
+| Network | None. Corpus is generated locally from a seeded PRNG; the child processes' `fetch` is stubbed so the advisory update check cannot reach the network |
+| Isolation | Every run uses a throw-away `HOME` (the data directory is `os.homedir()/.contextos`), blank client-config env vars, and its own daemon. The real `~/.contextos` is never opened |
+
+**The machine was shared with other agents, so load varied.** One-minute load average at the start of
+each measured run: index run 2.7 to 3.7 (clean); view-scoped stdio run 2.2 to 3.7; mixed stdio run 4 to 7
+at the start of sessions and 16 to 28 during setup; socket run 3 to 29, with a spike to 77 during its
+indexing step. The socket run's 32-session and indexing numbers are therefore noisy and are reported but
+not used for limits; the indexing figures below come from a separate clean run. Every session level was
+repeated (3 runs on stdio, 2 on socket) and the median run is shown with the throughput range.
+
+## Method
+
+* **Corpus.** 60 synthetic repositories (seed 42). File counts are log-normal (median target 40, clamped
+  6 to 1,200): realised min 8, p50 33, p90 207, max 525 files. Mix of TypeScript with cross-file imports
+  (68%), Python, Markdown and JSON. 17 of the 60 repos also have 1 to 2 linked git worktrees, giving
+  **77 checkouts, 7,003 indexed files (4,971 in the main checkouts), 5.5 MB of source** in the main
+  checkouts. No public repositories are cloned, so no network is needed.
+* **Sessions.** N real MCP sessions against one workspace daemon, each a closed loop with no think time
+  (a deliberately harsh load). Two transports: `stdio` launches real `contextos serve` processes (the
+  production path: handshake proxy + backend per session) and `socket` speaks the daemon's socket
+  protocol directly so 64/128 sessions are possible. Sessions are spread round-robin over the repos. The
+  operation mix is 2 reads : 1 `ctx_remember` : 1 `ctx_link`; `ctx_remember` rotates view/project/group
+  scope. In the "mixed" run every sixth operation that lands on a read slot is a group-wide `get_context` (`all_repos`); the
+  "view-scoped" runs have none.
+* **Exactly-once check.** Each write carries a unique marker. After the sessions close, `graph.db` is read
+  directly and every acknowledged marker must be present exactly once; markers of failed calls must be
+  absent. A separate contention test has up to 32 sessions write the *same* 5 facts and 5 links at once.
+* **Stale generations.** `ctx_link` carries the optimistic `expected_generations`. Rejections with
+  "Evidence generation changed" are counted as rejected operations and retried once after refreshing the
+  generation; they are not errors in the lost-write check.
+* **Indexing.** `contextos repo add --no-integrations` per repo (serial, then 4 in parallel), each under
+  `/usr/bin/time -l` for peak RSS; disk size is the whole isolated `.contextos` tree.
+* **Incremental.** Live: sessions are connected to K repos, 3 files in each are edited at once, and the
+  time until the marker is in the view's index is polled every 50 ms (then confirmed through `get_context`).
+  Catch-up: daemon stopped, 3 files edited in every repo (plus worktrees), then one session per repo connects.
+
+## Results
+
+### 1. Concurrent sessions
+
+Median run of each level. Latencies are milliseconds for successful calls, all operation types together.
+"Rejected" are operations that returned an error (for the stale-generation case they were retried and the
+retry succeeded).
+
+**View-scoped mix, 60 repos / 77 checkouts, stdio (real `serve` proxies)**
+
+| Sessions | Throughput ops/s (range) | p50 / p95 / p99 ms | Rejected ops (3 runs) | Busy/lock errors | Lost / duplicated | Peak RSS daemon + proxies | Daemon CPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 8 | 8.6 (6.2 to 8.8) | 921 / 1,164 / 1,972 | 8 stale-generation, first run only / 0 / 0 | 0 | 0 / 0 of 720 | 710 MiB | 97% |
+| 16 | 6.8 (6.8 to 6.9) | 2,310 / 3,300 / 3,901 | 0 / 0 / 0 | 0 | 0 / 0 of 1,440 | 1,225 MiB | 101% |
+| 32 | 7.1 (6.4 to 7.5) | 4,370 / 6,075 / 8,834 | 0 / 0 / 0 | 0 | 0 / 0 of 2,880 | 2,196 MiB | 103% |
+
+**Same, direct socket transport (daemon only; noisy, see conditions)**
+
+| Sessions | Throughput ops/s (range) | p50 / p95 / p99 ms | Rejected ops (2 runs) | Busy/lock errors | Lost / duplicated | Peak RSS daemon | Daemon CPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 32 | 3.0 (3.0 to 5.4) | 6,552 / 24,366 / 28,426 | 0 / 0 | 0 | 0 / 0 of 640 | 372 MiB | 75% |
+| 64 | 5.8 (5.8 to 6.3) | 10,973 / 14,243 / 14,924 | 0 / 0 | 0 | 0 / 0 of 1,280 | 554 MiB | 103% |
+| 128 | 3.5 (3.5 to 3.5) | 24,011 / 82,852 / 101,854 | 117 and 62 client timeouts (120 s) | 0 | 0 / 0 of 2,560 | 601 MiB | 89% |
+
+At 128 sessions every client timeout was a client-side 120 s wait; the writes that did complete were all
+present exactly once, and the timed-out writes were not left half-applied.
+
+**Mixed run with group-wide reads (about 8% of operations), stdio**
+
+| Sessions | Throughput ops/s (range) | p50 / p95 / p99 ms | Group-wide `get_context` p50 | `ctx_remember` p50 | Lost / duplicated |
+| --- | --- | --- | --- | --- | --- |
+| 8 | 3.7 (3.0 to 4.3) | 1,292 / 6,025 / 17,939 | 10,295 | 1,182 | 0 / 0 of 719 |
+| 16 | 4.1 (4.1 to 4.2) | 2,078 / 13,309 / 23,569 | 14,104 | 2,015 | 0 / 0 of 1,440 |
+| 32 | 2.8 (2.7 to 3.2) | 5,457 / 47,131 / 66,718 | 49,872 | 5,266 | 0 / 0 of 2,880 |
+
+Group-wide reads are about 8% of operations yet cut throughput by more than half and add up to about 30% to write latency,
+because they occupy the daemon's only thread.
+
+**Small group for contrast (8 repos, 10 checkouts, stdio, view-scoped)**
+
+| Sessions | Throughput ops/s (2 runs) | p50 / p95 / p99 ms (2 runs) |
+| --- | --- | --- |
+| 8 | 41.8, 32.7 | 162 / 316 / 1,188 and 207 / 335 / 1,740 |
+| 32 | 21.5, 13.9 | 1,296 / 2,851 / 7,023 and 2,043 / 4,232 / 8,957 |
+
+Per-operation cost therefore rises about five-fold between an 8-repo and a 60-repo group.
+
+**Where the time goes.** A CPU profile of the daemon during an 8-session view-scoped run (60 repos): of 31 s
+of busy CPU, about 18 s (58%) is `fs.realpathSync` / `lstat` called from `WorkspaceRegistry.project()`
+→ `canonical()` for every registered checkout on every `views()`, `worktrees()` and `reconcileProjects()`
+call. Each tool call pays a synchronous filesystem walk proportional to group size on the daemon's event
+loop. This is the main scale limit (see larger issues).
+
+**Cold-start stampede (first use after install, upgrade or registering projects).** N sessions start at
+once while first-use setup is pending; each makes one `get_context`.
+
+| Sessions (8-repo group, 3 attempts each) | Failed before fix | Failed after fix |
+| --- | --- | --- |
+| 8 | 3, 1, 0 | 0, 0, 0 |
+| 16 | 4, 2, 5 | 0, 0, 0 |
+| 32 | 10, 7, 8 | 0, 0, 0 |
+| **Total** | **40 of 168 (24%)** | **0 of 168** |
+
+Before the fix, 34 of the 40 failures were `Another ContextOS upgrade is already in progress` (the rest
+were its sibling, `upgrade lock ... is unreadable`). On the 60-repo group, with the fix, setup itself takes
+about 35 s (see section 2) and serialises the sessions behind it, so some first calls time out
+(`MCP error -32001: Request timed out`): 0 of 32 at 8 and 16 sessions, 5, 22 and 6 of 32 at 32 sessions in
+the clean run, and 32 of 32 in two attempts under heavy load. Those sessions recover on retry.
+
+### 2. Initial indexing
+
+Clean run (one-minute load 2.7 to 5.6).
+
+| | Serial (`repo add` one at a time) | 4 in parallel |
+| --- | --- | --- |
+| Repos / checkouts | 60 / 77 | 60 / 77 |
+| Files / chunks indexed | 7,003 / 70,401 | 7,003 / 70,401 |
+| Wall time | 138.4 s | 47.4 s |
+| Throughput | 50.6 files/s | 147.9 files/s |
+| Per-repo wall p50 / p95 / max | 2.1 / 3.0 / 6.5 s | 2.7 / 4.6 / 11.8 s |
+| Peak RSS per process (p50 / max) | 233 / 334 MiB | 231 / 338 MiB |
+| Failed `repo add` / failed files | 0 / 0 | 0 / 0 |
+| On-disk size | 208.9 MB | 209.1 MB |
+
+* Disk is about 29.8 KB per indexed file and about 38 times the 5.5 MB of source in the main checkouts
+  (the figure covers all 77 checkouts, so the ratio is approximate).
+* Per-repo time is dominated by about 2 s of fixed process start and registration; the largest repo (525
+  files) took 6.5 s.
+* The first CLI use after registering the 77 checkouts runs first-use setup for all of them: 34.7 s, 401 MiB.
+* Parallel `repo add` was safe (no registry busy errors) and gave 2.9 times the throughput.
+
+### 3. Incremental reindex
+
+| Scenario | Result |
+| --- | --- |
+| Live, 8 connected repos, 3 files each (24 edits) | edit to indexed p50 794 ms, p95 1,054 ms; 24 of 24 retrievable via `get_context`; daemon peak RSS 475 MiB |
+| Live, 32 connected repos, 3 files each (96 edits) | p50 1,596 ms, p95 2,426 ms, max 2,481 ms; 96 of 96 retrievable; daemon peak RSS 682 MiB |
+| Catch-up: 197 files edited across all 60 repos and 17 worktrees while the daemon was down, then 60 sessions connect | connect 7.7 s; the edit in every repo indexed by 17.2 s (per repo p50 11.8 s, p95 16.1 s); 60 of 60 present; daemon peak RSS 894 MiB, mean CPU 131% |
+
+The runtime only watches the checkouts that connected sessions use (`refreshWatchers`, from reading the
+source); edits in other repositories are picked up when a session next connects to them, by hashing every
+file of that repository.
+
+## Observed limits and recommended maximums
+
+These are measurements on the machine above under the closed-loop, no-think-time load; real agents idle
+between calls, so real capacity is higher. Treat the numbers as ceilings for planning, not as guarantees.
+
+| Dimension | Observed | Recommended maximum |
+| --- | --- | --- |
+| Data integrity under concurrency | No lost, duplicated or half-applied writes up to 128 sessions | No limit found |
+| Sessions per workspace daemon (60-repo group) | Throughput flat near 7 ops/s from 8 to 64 sessions; p95 about 3.3 s at 16 and 6.1 s at 32 (stdio); 128 sessions hit client timeouts | **16** for interactive latency, **32** as a hard cap; do not rely on 64 or more |
+| Sessions per daemon (8-repo group) | 8 sessions: p50 about 0.2 s; 32 sessions: p50 1.3 to 2.0 s | 32 |
+| Group size | Per-call cost grew about 5 times from 8 to 60 repos | **20 projects or fewer** per group for sub-second calls until the registry fix below lands (extrapolated from two points) |
+| Group-wide retrieval (`all_repos`) | p50 10 to 50 s at 8 to 32 sessions on 77 checkouts; halves overall throughput | Avoid on groups above 20 checkouts, or keep to a few concurrent callers |
+| Memory | Daemon 370 to 890 MiB; about 50 MiB per stdio session (two Node processes); 2.2 GiB total at 32 stdio sessions | Budget about 1 GiB plus 50 MiB per stdio session |
+| Initial indexing | 51 files/s serial, 148 files/s with 4 in parallel; ≤ 338 MiB per process | Use up to 4 parallel `repo add`; budget about 30 KB of disk per file |
+| Live incremental reindex | p95 2.4 s with 32 connected repos | No limit found at 32 watched repos |
+| Cold start of many sessions | 24% launch failures before the fix; 0% after on 8 repos; timeouts on 60 repos | Run any CLI command (for example `contextos status`) once after install or registering projects, before starting many sessions at once |
+
+## Bugs
+
+### Fixed in this change
+
+**Concurrent first-use launches failed with an upgrade-lock error.** `upgradeExistingProjects`, which every
+`serve`, `query`, `watch`, `reindex` and `status` runs, checked that no upgrade was running and then
+created the exclusive lock. Sessions that lost that race exited with
+`Another ContextOS upgrade is already in progress`, and the proxy surfaced it on the first tool call as
+`ContextOS daemon unavailable ... retry the tool call`. A second cause: `waitForUpgradeToFinish` measured
+its 300 ms "unreadable lock" grace period from the start of the wait, so a waiter that saw one holder
+release and the next holder's lock still empty failed with `upgrade lock ... is unreadable`. Now a loser
+waits for the winner and re-checks, and the unreadable grace period runs from when the lock first becomes
+unreadable. Regression tests: `tests/cli/installation-setup.test.ts` (six concurrent launches, exactly one
+performs the setup) and `tests/core/updater/upgrade-lock.test.ts` (briefly unreadable successive holders).
+Both fail without the fix.
+
+### Larger issues, not fixed here
+
+1. **Every call walks the whole group with synchronous `realpathSync`.** About 58% of daemon CPU in the
+   profile. Memoising canonical paths per registry revision should help a lot, but it touches identity and
+   reconcile logic and needs its own review.
+2. **No fairness or backpressure on the single event loop.** One group-wide `get_context` blocks every
+   other session's reads and writes for seconds; at 128 sessions clients time out rather than being refused.
+3. **First-use setup is O(checkouts) and holds the global upgrade lock.** 35 s for 77 checkouts. Other
+   sessions wait behind it and can hit the proxy's request timeout. During this work a first-use process
+   killed mid-setup (during harness teardown) was seen to leave `upgrade.lock` behind once; every later
+   command then refused to run until the file was removed by hand. This was observed once and not
+   reproduced under a controlled kill, so treat it as a lead rather than a confirmed defect. Releasing the
+   lock on SIGTERM and stdin close would be the fix to evaluate.
+4. **Only connected sessions' checkouts are watched.** By design, but it means incremental freshness for
+   the rest of a group depends on a session connecting, and the catch-up cost is a hash of every file.
+
+Also noted, not bugs: `serve` makes an advisory npm-registry request on start (bounded; the benchmark stubs
+it); the first `ctx_link` after a daemon (re)start can be rejected once with a stale generation while views
+reconcile, which is the designed optimistic-concurrency behaviour.
+
+## Limitations of this study
+
+* One machine, one OS, synthetic generated repositories of at most 525 files; real repos with large files
+  or deep histories were not measured. Embeddings were off, which removes a large CPU consumer.
+* Sessions are closed-loop with no think time. Throughput limits are real; latency numbers are pessimistic
+  for human-paced agents.
+* The shared machine caused noisy runs, called out above; repeats and a separate clean indexing run were
+  used where noise mattered. Medians hide a few outliers; ranges are shown for throughput.
+* Worktree views are exercised during indexing and catch-up edits, but not as session targets.
+* The 60-repo cold-start timeout counts come from only a few attempts under varying load.
