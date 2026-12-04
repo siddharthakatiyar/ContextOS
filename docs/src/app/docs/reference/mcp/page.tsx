@@ -15,6 +15,11 @@ const actions = [
     'destructive',
     'Remove a task’s saved knowledge while preserving user decisions.'
   ],
+  [
+    'task_promote',
+    'destructive',
+    'Experimental: promote a merged task’s still-valid knowledge to project scope.'
+  ],
   ['verify', 'read', 'Check saved knowledge against current evidence.'],
   ['verify_apply', 'destructive', 'Persist evidence verification changes.'],
   ['doctor', 'read', 'Inspect ContextOS health and get repair guidance.'],

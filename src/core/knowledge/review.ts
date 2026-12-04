@@ -497,11 +497,28 @@ export function reviewScope(selector?: string): ScopeSelectors {
   return { repo: [selector] };
 }
 
+export interface PromotionRebind {
+  evidence: Evidence[];
+  viewIds?: string[];
+  source?: string;
+  target?: string;
+}
+
 /** Promotion retains evidence ownership; broad scope never widens code evidence access. */
 export function promoteKnowledge(
   ids: string[],
   to: 'project' | 'group',
-  options: KnowledgeReviewOptions & { accept?: boolean } = {}
+  options: KnowledgeReviewOptions & {
+    accept?: boolean;
+    /** Plan and validate every record but write nothing. */
+    dryRun?: boolean;
+    /**
+     * Replace a record's evidence (and, for links, endpoints) before promotion. Used by
+     * promote-on-merge to re-anchor task evidence on the merged view. The new evidence is
+     * re-captured against the selected view like any other evidence.
+     */
+    rebind?: Record<string, PromotionRebind>;
+  } = {}
 ) {
   if (!['project', 'group'].includes(to))
     throw new Error('Promotion target must be project or group.');
@@ -534,7 +551,21 @@ export function promoteKnowledge(
           throw new Error(
             'Promotion requires a graph fact or link with explicit provenance and evidence.'
           );
-        const payload = { ...r.payload! };
+        const rebind = options.rebind?.[r.id];
+        const payload: Record<string, unknown> = {
+          ...r.payload!,
+          ...(rebind
+            ? {
+                evidence: rebind.evidence,
+                ...(rebind.viewIds ? { viewIds: rebind.viewIds } : {}),
+                ...(rebind.source ? { source: rebind.source } : {}),
+                ...(rebind.target ? { target: rebind.target } : {})
+              }
+            : {})
+        };
+        const viewIds = rebind
+          ? (rebind.viewIds ?? [...new Set(rebind.evidence.map((e) => e.viewId))])
+          : r.viewIds;
         const evidence = (payload.evidence ?? []) as Evidence[];
         if (payload.provenance !== 'user' && !evidence.length)
           throw new Error('Code knowledge promotion requires evidence.');
@@ -547,7 +578,7 @@ export function promoteKnowledge(
         }
         const projects = [
           ...new Set(
-            r.viewIds
+            viewIds
               .map((id) => scope.sources.find((s) => s.repoId === id)?.projectId)
               .filter(Boolean)
           )
@@ -598,6 +629,18 @@ export function promoteKnowledge(
         });
         return { row, payload, identity, at };
       });
+      const planned = () =>
+        plans.map(({ row, payload, at }) => ({
+          ...row.record,
+          payload,
+          scope: (payload.scope ?? row.record.scope) as KnowledgeRecord['scope'],
+          scopeId: (payload.scopeId ?? row.record.scopeId) as string,
+          namespace: to,
+          expiresAt: null,
+          status: 'verified' as const,
+          verifiedAt: at
+        }));
+      if (options.dryRun) return planned();
       for (const db of new Set(plans.map((p) => p.row.db)))
         db.transaction(() => {
           for (const { row, payload, identity, at } of plans.filter((p) => p.row.db === db)) {
@@ -636,16 +679,7 @@ export function promoteKnowledge(
           }
           db.prepare("UPDATE graph_metadata SET value=value+1 WHERE key='revision'").run();
         })();
-      return plans.map(({ row, payload, at }) => ({
-        ...row.record,
-        payload,
-        scope: (payload.scope ?? row.record.scope) as KnowledgeRecord['scope'],
-        scopeId: (payload.scopeId ?? row.record.scopeId) as string,
-        namespace: to,
-        expiresAt: null,
-        status: 'verified' as const,
-        verifiedAt: at
-      }));
+      return planned();
     });
   } finally {
     graph.close();

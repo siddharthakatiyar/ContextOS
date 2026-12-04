@@ -95,6 +95,7 @@ it('lists all maintenance actions in the generated tool catalog', async () => {
       'status',
       'task_list',
       'task_rollback',
+      'task_promote',
       'verify',
       'verify_apply',
       'doctor',
@@ -276,7 +277,7 @@ it('confirms task rollback through the compiled MCP server and preserves user de
         expect.objectContaining({ action: 'backup_create', kind: 'write' })
       ])
     });
-    expect((helpReply.structuredContent as { actions: unknown[] }).actions).toHaveLength(16);
+    expect((helpReply.structuredContent as { actions: unknown[] }).actions).toHaveLength(17);
 
     const statusReply = await client.callTool({
       name: 'ctx_maintain',

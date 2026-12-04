@@ -14,9 +14,11 @@ const help: MaintenanceAction = {
         usage:
           action.name === 'task_rollback'
             ? 'ctx_maintain(action="task_rollback", args={"task_id":"..."})'
-            : action.name === 'group_assign'
-              ? 'ctx_maintain(action="group_assign", args={"group":"...","add":["project"],"remove":["project"]})'
-              : `ctx_maintain(action="${action.name}")`,
+            : action.name === 'task_promote'
+              ? 'ctx_maintain(action="task_promote", args={"task_id":"...","merge_commit":"<sha>"})'
+              : action.name === 'group_assign'
+                ? 'ctx_maintain(action="group_assign", args={"group":"...","add":["project"],"remove":["project"]})'
+                : `ctx_maintain(action="${action.name}")`,
         summary: action.summary
       }))
     };

@@ -15,15 +15,19 @@ From v1.0.0 onward, breaking changes to any stable surface happen only in a **ma
 ## Stable surfaces
 
 ### 1. CLI
+
 The documented commands are stable: `init`, `reindex`, `serve`, `query`, `status`, `watch`, `visualize`, `clean`, `export`, `import`, `analytics`, `workspace`, `daemon`. Their names, core flags, and documented output will not change incompatibly within a major version.
 
 ### 2. MCP interface
+
 The default registered MCP tools (`get_context`, `reindex_context`, `contextos_status`, `ctx_execute`, `ctx_read_file`, `ctx_expand`, `ctx_topics`, `ctx_remember`, `learn_fact`, `forget_fact`, `rate_chunk`, `ctx_symbol`, `get_neighbors`, and `get_symbol`) keep their names and input schemas within a major version. New optional parameters may be added in minor releases. Tools exposed only through `legacyTools` are deprecated compatibility surfaces and are not covered by this guarantee.
 
 ### 3. Configuration
+
 Keys defined in [`config.schema.json`](config.schema.json) will not be removed or have their types changed within a major version. The reference defaults live in `src/config/defaults.ts`. Config is read from `.contextos/config.json` (repo) and `~/.contextos/config.json` (global).
 
 ### 4. On-disk database
+
 The SQLite index is an **ephemeral, rebuildable** artifact — it is not a stable public interface. Schema migrations are applied automatically, and a corrupted index self-heals by rebuilding. Do not depend on the internal table layout.
 
 ### Experimental surfaces
@@ -35,6 +39,7 @@ New surfaces start experimental, per [`rfcs/README.md`](rfcs/README.md): they ar
 - **Per-model token budgets:** the optional `model` argument of `get_context`, `contextos query --model`, the `tokenBudget.model` configuration key, and the per-family margins in [`docs/TOKEN_BUDGETS.md`](docs/TOKEN_BUDGETS.md). Margins may be tuned in minor releases.
 - **Tool-schema compatibility:** the `contextos tools schema` command (`--provider`, `--flat`, `--check`, `--legacy`), the flat schema variant and the per-provider rules in [`docs/TOOL_SCHEMA_COMPATIBILITY.md`](docs/TOOL_SCHEMA_COMPATIBILITY.md). Provider rules are tracked from their documentation and may change in minor releases.
 - **Commit-pinned views (RFC 0006):** `contextos commit index|query|verify|list|remove`, the `projects/<id>/commits/<sha>/` on-disk layout and the per-chunk `commit`/`blobOid`/`chunkHash` fields they report. See [`docs/COMMIT_VIEWS.md`](docs/COMMIT_VIEWS.md).
+- **Promote-on-merge:** `contextos task promote`, the `ctx_maintain` `task_promote` action (`args: {task_id, merge_commit}`) and its preview and result fields, `promoteOnMerge()`, and the drop reasons in [`docs/PROMOTE_ON_MERGE.md`](docs/PROMOTE_ON_MERGE.md). The choice of verification view (the registered view at the merge commit) may change once commit-pinned views can hold knowledge.
 - **Byte-stable output:** the `deterministicOutput` configuration key and the guarantee described in [`docs/DETERMINISM.md`](docs/DETERMINISM.md).
 
 ## Deprecation policy

@@ -2,6 +2,7 @@ import help from './help.js';
 import status from './status.js';
 import taskList from './task-list.js';
 import taskRollback from './task-rollback.js';
+import taskPromote from './task-promote.js';
 import verify from './verify.js';
 import verifyApply from './verify-apply.js';
 import doctor from './doctor.js';
@@ -20,6 +21,7 @@ export const maintenanceActions = [
   status,
   taskList,
   taskRollback,
+  taskPromote,
   verify,
   verifyApply,
   doctor,
