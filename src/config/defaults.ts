@@ -12,6 +12,7 @@ export const defaultConfig: ContextOSConfig = {
     return path.join(os.homedir(), '.contextos', 'global');
   },
 
+  identity: { autoLink: false, remote: 'origin' },
   indexing: { infra: true },
   indexablePatterns: [
     '**/Dockerfile*',
