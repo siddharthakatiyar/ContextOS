@@ -1,0 +1,31 @@
+# Dependabot version updates. Security updates are configured separately in the
+# repository settings and are not affected by the open-PR limit below.
+version: 2
+updates:
+  # Root package and the `docs` workspace (declared in package.json "workspaces").
+  # npm workspaces share the root package-lock.json, so one root entry covers both.
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore(deps)'
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - 'minor'
+          - 'patch'
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'ci(deps)'
+    groups:
+      actions-minor-and-patch:
+        update-types:
+          - 'minor'
+          - 'patch'
