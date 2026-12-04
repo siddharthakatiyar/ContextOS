@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "tool": "scripts/bench/concurrency-scale.mjs",
+  "startedAt": "2026-12-04T17:05:15.286Z",
+  "machine": {
+    "platform": "darwin arm64",
+    "osRelease": "25.6.0",
+    "cpuModel": "Apple M4",
+    "logicalCpus": 10,
+    "memoryGiB": 16,
+    "node": "v22.21.1",
+    "storage": "local SSD",
+    "loadAvgAtStart": [
+      15.3,
+      16.1,
+      14.26
+    ]
+  },
+  "options": {
+    "phases": [
+      "coldstart"
+    ],
+    "repos": 8,
+    "worktrees": 2,
+    "seed": 42,
+    "indexConcurrency": [
+      1
+    ],
+    "clients": [
+      8,
+      16,
+      32
+    ],
+    "transport": "stdio",
+    "ops": 60,
+    "mix": [
+      2,
+      1,
+      1
+    ],
+    "repeats": 3,
+    "incrementalRepos": [
+      8,
+      32
+    ],
+    "edits": 3,
+    "workDir": "<work>",
+    "out": "<work>/fixed-coldstart.json",
+    "keep": false
+  },
+  "fixtures": {
+    "repos": 8,
+    "worktrees": 3,
+    "checkouts": 11,
+    "totalFiles": 445,
+    "totalSourceBytes": 468404,
+    "filesPerRepo": {
+      "min": 8,
+      "p50": 32,
+      "p90": 179,
+      "max": 179
+    },
+    "generationMs": 1094
+  },
+  "index": [
+    {
+      "concurrency": 1,
+      "repos": 8,
+      "wallMs": 19670,
+      "perRepoWallMs": {
+        "n": 8,
+        "p50": 2333.1,
+        "p95": 3033.7,
+        "p99": 3033.7,
+        "max": 3033.7,
+        "mean": 2458.7
+      },
+      "perProcessPeakRssMiB": {
+        "max": 253,
+        "p50": 216
+      },
+      "checkoutsRegistered": 8,
+      "checkoutsExpected": 11,
+      "checkoutsReady": 8,
+      "indexedFiles": 445,
+      "indexedChunks": 4341,
+      "failedFiles": 0,
+      "failedRepoAdds": 0,
+      "errors": [],
+      "dbBytes": 17537944,
+      "dbBytesPerIndexedFile": 39411,
+      "filesPerSecond": 22.6,
+      "sourceMiBPerSecond": 0.02,
+      "loadAvgBeforeAfter": [
+        [
+          15.3,
+          16.1,
+          14.26
+        ],
+        [
+          12.01,
+          15.3,
+          14.02
+        ]
+      ],
+      "slowestRepos": [
+        {
+          "tag": "r03",
+          "wallMs": 3034,
+          "files": 64
+        },
+        {
+          "tag": "r06",
+          "wallMs": 2688,
+          "files": 179
+        },
+        {
+          "tag": "r02",
+          "wallMs": 2568,
+          "files": 65
+        }
+      ]
+    }
+  ],
+  "firstUseSetupAfterRegistering": {
+    "checkouts": 11,
+    "wallMs": 4335,
+    "peakRssMiB": 180,
+    "exitCode": 0
+  },
+  "sessions": [
+    {
+      "clients": 8,
+      "coldStart": [
+        {
+          "sessions": 8,
+          "wallMs": 3991,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        },
+        {
+          "sessions": 8,
+          "wallMs": 3403,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        },
+        {
+          "sessions": 8,
+          "wallMs": 3655,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        }
+      ]
+    },
+    {
+      "clients": 16,
+      "coldStart": [
+        {
+          "sessions": 16,
+          "wallMs": 6582,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        },
+        {
+          "sessions": 16,
+          "wallMs": 6102,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        },
+        {
+          "sessions": 16,
+          "wallMs": 5280,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        }
+      ]
+    },
+    {
+      "clients": 32,
+      "coldStart": [
+        {
+          "sessions": 32,
+          "wallMs": 10497,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        },
+        {
+          "sessions": 32,
+          "wallMs": 10386,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        },
+        {
+          "sessions": 32,
+          "wallMs": 9530,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        }
+      ]
+    }
+  ],
+  "finishedAt": "2026-12-04T17:06:54.488Z",
+  "loadAvgAtEnd": [
+    20.59,
+    17.12,
+    14.81
+  ]
+}

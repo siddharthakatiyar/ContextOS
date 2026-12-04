@@ -36,6 +36,7 @@
     "postinstall": "node scripts/postinstall.mjs",
     "prepublishOnly": "npm run build",
     "bench": "node scripts/bench/run.mjs",
+    "bench:scale": "node scripts/bench/concurrency-scale.mjs",
     "generate:large-repo": "tsx tools/generate-large-repo.ts",
     "test:packed-install": "node scripts/packed-install-smoke.mjs"
   },

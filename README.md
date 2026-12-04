@@ -646,6 +646,21 @@ ContextOS leverages Tree-sitter for robust parsing. Supported out of the box:
 - **Low latency:** Local SQLite FTS5 retrieval typically completes in milliseconds.
 - **Cost savings:** Smaller prompts for API-backed agents mean significantly lower spend per query, and fewer API round-trips.
 
+## Limits
+
+Measured on an Apple M4 laptop (16 GiB, 2026-12-05); full method, tables and caveats are in the
+[concurrency and scale report](validation/2026-12-05-concurrency-scale.md). The numbers come from a
+closed-loop load with no think time, so they are ceilings, not guarantees.
+
+- **Writes are safe under concurrency.** 16,159 acknowledged `ctx_remember` and `ctx_link` writes from 8 to 128 simultaneous sessions: none lost, none duplicated, no SQLite busy or lock error reached a client.
+- **One daemon is one thread.** A 77-checkout group sustained roughly 6 to 9 operations per second regardless of session count, so latency grows with sessions. Recommended maximum: **16 sessions** for interactive latency and **32** as a hard cap per workspace daemon.
+- **Keep groups small.** Per-call cost rose about five times from an 8-repo to a 60-repo group. Prefer **20 projects or fewer** per group, and avoid group-wide (`all_repos`) retrieval on large groups.
+- **Initial indexing:** 60 repositories with 17 worktrees (7,003 files) indexed in 138 s serially or 47 s with four parallel `repo add` runs; peak memory under 340 MiB per process; about 30 KB of disk per indexed file.
+- **Incremental reindex:** an edit in a watched checkout is searchable in about 0.8 s (8 connected repos) to 1.6 s (32). Only checkouts that a session has open are watched.
+- **After installing or registering many projects,** run one command such as `contextos status` before starting many sessions at once; the first-use setup takes about 35 s for 77 checkouts.
+
+Re-run the measurements with `npm run build && npm run bench:scale -- --help` (opt-in; not part of the test suite).
+
 ## Author
 
 **Siddhartha Katiyar**

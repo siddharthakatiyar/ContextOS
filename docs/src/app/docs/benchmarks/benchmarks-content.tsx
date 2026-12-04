@@ -81,6 +81,23 @@ CONTEXTOS_EMBEDDINGS=0 CONTEXTOS_REDIS_REPO=/path/to/redis \\
         <code>expectedFileRecallPercent</code>, and <code>anyHitRatePercent</code>.
       </p>
 
+      <h2 id="limits">Limits</h2>
+      <p>
+        Concurrency and scale limits measured on an Apple M4 laptop (16 GiB) with a closed-loop, no
+        think-time load. Treat them as ceilings. The full method and tables are in the{" "}
+        <a href="https://github.com/siddharthakatiyar/ContextOS/blob/main/validation/2026-12-05-concurrency-scale.md">concurrency and scale report</a>.
+      </p>
+      <ul>
+        <li><strong>Writes:</strong> 16,159 acknowledged <code>ctx_remember</code>/<code>ctx_link</code> writes from 8 to 128 sessions, none lost or duplicated, no SQLite busy or lock errors reached clients.</li>
+        <li><strong>Sessions per workspace daemon:</strong> about 6 to 9 operations/s on a 77-checkout group regardless of session count. Recommended maximum 16 for interactive latency, 32 as a hard cap.</li>
+        <li><strong>Group size:</strong> per-call cost rose about 5x from 8 to 60 repositories. Prefer 20 projects or fewer per group; avoid <code>all_repos</code> retrieval on large groups.</li>
+        <li><strong>Initial indexing:</strong> 60 repositories plus 17 worktrees (7,003 files) in 138 s serially or 47 s with four parallel <code>repo add</code> runs; under 340 MiB per process; about 30 KB of disk per file.</li>
+        <li><strong>Incremental reindex:</strong> edit to searchable in about 0.8 s (8 watched repositories) to 1.6 s (32). Only checkouts with an open session are watched.</li>
+      </ul>
+      <p>
+        Reproduce with <code>npm run build &amp;&amp; npm run bench:scale -- --help</code>. It is opt-in and is not part of CI.
+      </p>
+
       <h2>Throughput & Scalability</h2>
       
       <p>

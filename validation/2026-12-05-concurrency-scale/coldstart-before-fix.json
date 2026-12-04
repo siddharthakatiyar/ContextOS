@@ -1,0 +1,240 @@
+{
+  "schema": 1,
+  "tool": "scripts/bench/concurrency-scale.mjs",
+  "startedAt": "2026-12-04T17:00:39.936Z",
+  "machine": {
+    "platform": "darwin arm64",
+    "osRelease": "25.6.0",
+    "cpuModel": "Apple M4",
+    "logicalCpus": 10,
+    "memoryGiB": 16,
+    "node": "v22.21.1",
+    "storage": "local SSD",
+    "loadAvgAtStart": [
+      5.04,
+      9.25,
+      11.5
+    ]
+  },
+  "options": {
+    "phases": [
+      "coldstart"
+    ],
+    "repos": 8,
+    "worktrees": 2,
+    "seed": 42,
+    "indexConcurrency": [
+      1
+    ],
+    "clients": [
+      8,
+      16,
+      32
+    ],
+    "transport": "stdio",
+    "ops": 60,
+    "mix": [
+      2,
+      1,
+      1
+    ],
+    "repeats": 3,
+    "incrementalRepos": [
+      8,
+      32
+    ],
+    "edits": 3,
+    "workDir": "<work>",
+    "out": "<work>/baseline-coldstart.json",
+    "keep": false
+  },
+  "fixtures": {
+    "repos": 8,
+    "worktrees": 3,
+    "checkouts": 11,
+    "totalFiles": 445,
+    "totalSourceBytes": 468404,
+    "filesPerRepo": {
+      "min": 8,
+      "p50": 32,
+      "p90": 179,
+      "max": 179
+    },
+    "generationMs": 815
+  },
+  "index": [
+    {
+      "concurrency": 1,
+      "repos": 8,
+      "wallMs": 18098,
+      "perRepoWallMs": {
+        "n": 8,
+        "p50": 2186.6,
+        "p95": 2806.3,
+        "p99": 2806.3,
+        "max": 2806.3,
+        "mean": 2262.2
+      },
+      "perProcessPeakRssMiB": {
+        "max": 251,
+        "p50": 215
+      },
+      "checkoutsRegistered": 8,
+      "checkoutsExpected": 11,
+      "checkoutsReady": 8,
+      "indexedFiles": 445,
+      "indexedChunks": 4341,
+      "failedFiles": 0,
+      "failedRepoAdds": 0,
+      "errors": [],
+      "dbBytes": 17529752,
+      "dbBytesPerIndexedFile": 39393,
+      "filesPerSecond": 24.6,
+      "sourceMiBPerSecond": 0.02,
+      "loadAvgBeforeAfter": [
+        [
+          5.04,
+          9.25,
+          11.5
+        ],
+        [
+          4.5,
+          8.86,
+          11.31
+        ]
+      ],
+      "slowestRepos": [
+        {
+          "tag": "r06",
+          "wallMs": 2806,
+          "files": 179
+        },
+        {
+          "tag": "r03",
+          "wallMs": 2442,
+          "files": 64
+        },
+        {
+          "tag": "r04",
+          "wallMs": 2365,
+          "files": 27
+        }
+      ]
+    }
+  ],
+  "firstUseSetupAfterRegistering": {
+    "checkouts": 11,
+    "wallMs": 4087,
+    "peakRssMiB": 180,
+    "exitCode": 0
+  },
+  "sessions": [
+    {
+      "clients": 8,
+      "coldStart": [
+        {
+          "sessions": 8,
+          "wallMs": 4307,
+          "failed": 3,
+          "failedWithUpgradeLockError": 3,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG=",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG="
+          ]
+        },
+        {
+          "sessions": 8,
+          "wallMs": 4553,
+          "failed": 1,
+          "failedWithUpgradeLockError": 1,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG="
+          ]
+        },
+        {
+          "sessions": 8,
+          "wallMs": 4615,
+          "failed": 0,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        }
+      ]
+    },
+    {
+      "clients": 16,
+      "coldStart": [
+        {
+          "sessions": 16,
+          "wallMs": 6201,
+          "failed": 4,
+          "failedWithUpgradeLockError": 3,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG=",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG="
+          ]
+        },
+        {
+          "sessions": 16,
+          "wallMs": 6262,
+          "failed": 2,
+          "failedWithUpgradeLockError": 1,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: The ContextOS upgrade lock at <work>",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG="
+          ]
+        },
+        {
+          "sessions": 16,
+          "wallMs": 5751,
+          "failed": 5,
+          "failedWithUpgradeLockError": 5,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG=",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG="
+          ]
+        }
+      ]
+    },
+    {
+      "clients": 32,
+      "coldStart": [
+        {
+          "sessions": 32,
+          "wallMs": 11188,
+          "failed": 10,
+          "failedWithUpgradeLockError": 9,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG=",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG="
+          ]
+        },
+        {
+          "sessions": 32,
+          "wallMs": 11591,
+          "failed": 7,
+          "failedWithUpgradeLockError": 6,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: The ContextOS upgrade lock at <work>",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG="
+          ]
+        },
+        {
+          "sessions": 32,
+          "wallMs": 9664,
+          "failed": 8,
+          "failedWithUpgradeLockError": 6,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG=",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32000: Connection closed: ✖ Error: Another ContextOS upgrade is already in progress, or its lock is unreadable.\\n\\nTip: Run with DEBUG="
+          ]
+        }
+      ]
+    }
+  ],
+  "finishedAt": "2026-12-04T17:02:23.680Z",
+  "loadAvgAtEnd": [
+    38.26,
+    17.57,
+    14.34
+  ]
+}

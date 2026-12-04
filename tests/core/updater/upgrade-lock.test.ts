@@ -66,6 +66,28 @@ describe('upgrade lock', () => {
     await expect(waitForUpgradeToFinish(0)).rejects.toThrow(/still in progress/i);
   });
 
+  it('keeps waiting when successive holders are only briefly unreadable', async () => {
+    const lockPath = getUpgradeLockPath();
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true, mode: 0o700 });
+    const record = (token: string) =>
+      JSON.stringify({ pid: process.pid, token: token.repeat(64), startedAt: Date.now() });
+    fs.writeFileSync(lockPath, record('a'), { mode: 0o600 });
+    // Holder A releases and holder B creates its lock, which is empty until its first write.
+    const timers = [
+      setTimeout(() => fs.writeFileSync(lockPath, ''), 350),
+      setTimeout(() => fs.writeFileSync(lockPath, record('b')), 520),
+      setTimeout(() => fs.rmSync(lockPath), 700)
+    ];
+    try {
+      // The wait began over 300ms before the empty window; only a lock that stays unreadable
+      // for 300ms may fail closed.
+      await expect(waitForUpgradeToFinish(10_000)).resolves.toBeUndefined();
+    } finally {
+      timers.forEach(clearTimeout);
+    }
+    expect(isUpgradeInProgress()).toBe(false);
+  });
+
   it('does not remove a replacement lock when an older owner releases', () => {
     const oldLock = createUpgradeLock();
     const replacement = {

@@ -1,0 +1,994 @@
+{
+  "schema": 1,
+  "tool": "scripts/bench/concurrency-scale.mjs",
+  "startedAt": "2026-12-04T19:40:16.412Z",
+  "machine": {
+    "platform": "darwin arm64",
+    "osRelease": "25.6.0",
+    "cpuModel": "Apple M4",
+    "logicalCpus": 10,
+    "memoryGiB": 16,
+    "node": "v22.21.1",
+    "storage": "local SSD",
+    "loadAvgAtStart": [
+      25.33,
+      22.36,
+      13.23
+    ]
+  },
+  "options": {
+    "phases": [
+      "sessions"
+    ],
+    "repos": 60,
+    "worktrees": 12,
+    "seed": 42,
+    "indexConcurrency": [
+      1
+    ],
+    "clients": [
+      32,
+      64,
+      128
+    ],
+    "transport": "socket",
+    "ops": 20,
+    "mix": [
+      2,
+      1,
+      1
+    ],
+    "repeats": 2,
+    "groupReadEvery": 0,
+    "incrementalRepos": [
+      8,
+      32
+    ],
+    "edits": 3,
+    "workDir": "<work>",
+    "out": "<work>/results/socket-viewonly.json",
+    "keep": false
+  },
+  "fixtures": {
+    "repos": 60,
+    "worktrees": 17,
+    "checkouts": 77,
+    "totalFiles": 4971,
+    "totalSourceBytes": 5460699,
+    "filesPerRepo": {
+      "min": 8,
+      "p50": 33,
+      "p90": 207,
+      "max": 525
+    },
+    "generationMs": 18091
+  },
+  "index": [
+    {
+      "concurrency": 1,
+      "repos": 60,
+      "wallMs": 454570,
+      "perRepoWallMs": {
+        "n": 60,
+        "p50": 6145.9,
+        "p95": 15554.9,
+        "p99": 26088.3,
+        "max": 26088.3,
+        "mean": 7576.1
+      },
+      "perProcessPeakRssMiB": {
+        "max": 337,
+        "p50": 222
+      },
+      "checkoutsRegistered": 60,
+      "checkoutsExpected": 77,
+      "checkoutsReady": 60,
+      "indexedFiles": 4971,
+      "indexedChunks": 49848,
+      "failedFiles": 0,
+      "failedRepoAdds": 0,
+      "errors": [],
+      "dbBytes": 206819546,
+      "dbBytesPerIndexedFile": 41605,
+      "filesPerSecond": 10.9,
+      "sourceMiBPerSecond": 0.01,
+      "loadAvgBeforeAfter": [
+        [
+          20.26,
+          21.4,
+          13.09
+        ],
+        [
+          77.26,
+          54.8,
+          33.42
+        ]
+      ],
+      "slowestRepos": [
+        {
+          "tag": "r55",
+          "wallMs": 26088,
+          "files": 518
+        },
+        {
+          "tag": "r58",
+          "wallMs": 20788,
+          "files": 364
+        },
+        {
+          "tag": "r28",
+          "wallMs": 17897,
+          "files": 207
+        }
+      ]
+    }
+  ],
+  "firstUseSetupAfterRegistering": {
+    "checkoutsExpected": 77,
+    "checkoutsAfter": 60,
+    "checkoutsReady": 60,
+    "indexedFilesAfter": 4971,
+    "indexedChunksAfter": 49848,
+    "dbBytesAfter": 206375376,
+    "wallMs": 87935,
+    "peakRssMiB": 346,
+    "exitCode": 0
+  },
+  "sessions": [
+    {
+      "clients": 32,
+      "coldStart": [
+        {
+          "sessions": 32,
+          "wallMs": 31617,
+          "failed": 32,
+          "staleUpgradeLockLeftBehind": false,
+          "failedWithUpgradeLockError": 0,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]"
+          ]
+        },
+        {
+          "sessions": 32,
+          "wallMs": 31307,
+          "failed": 32,
+          "staleUpgradeLockLeftBehind": false,
+          "failedWithUpgradeLockError": 0,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "runId": "32x0-mx9eg2t2",
+          "transport": "socket",
+          "sessions": 32,
+          "sessionsRequested": 32,
+          "connectFailures": [],
+          "connectWallMs": 7000,
+          "connectMs": {
+            "n": 32,
+            "p50": 3179,
+            "p95": 6495.2,
+            "p99": 6737.5,
+            "max": 6737.5,
+            "mean": 3380.8
+          },
+          "opsAttempted": 640,
+          "opsOk": 640,
+          "opsFailed": 0,
+          "errorKinds": {},
+          "errorSamples": [],
+          "proxyStderrTail": [],
+          "staleGenerationRetries": 0,
+          "wallMs": 212322,
+          "throughputOpsPerSec": 3,
+          "writesPerSec": 1.5,
+          "latencyMs": {
+            "all": {
+              "n": 640,
+              "p50": 6552.3,
+              "p95": 24366.3,
+              "p99": 28425.6,
+              "max": 28831.1,
+              "mean": 10394.7
+            },
+            "get_context:view": {
+              "n": 320,
+              "p50": 6887.4,
+              "p95": 26831,
+              "p99": 28545.8,
+              "max": 28831.1,
+              "mean": 11799.8
+            },
+            "ctx_remember": {
+              "n": 160,
+              "p50": 6802.4,
+              "p95": 20378.4,
+              "p99": 20718.5,
+              "max": 20777.8,
+              "mean": 9889.3
+            },
+            "ctx_link": {
+              "n": 160,
+              "p50": 5646.4,
+              "p95": 20225.6,
+              "p99": 20801.3,
+              "max": 20864.4,
+              "mean": 8090.1
+            }
+          },
+          "sqliteLockErrorsToClients": 0,
+          "daemonLogLockLines": 0,
+          "daemonLogLockSamples": [],
+          "daemonLogErrorLines": 0,
+          "daemonLogErrorSamples": [],
+          "writes": {
+            "attempted": {
+              "facts": 160,
+              "links": 160
+            },
+            "acknowledged": {
+              "facts": 160,
+              "links": 160
+            }
+          },
+          "verification": {
+            "facts": {
+              "acknowledged": 160,
+              "rowsInStore": 160,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "links": {
+              "acknowledged": 160,
+              "rowsInStore": 160,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "graphIntegrity": "ok"
+          },
+          "daemonAndProxies": {
+            "peakRssMiB": 372,
+            "meanCpuPercent": 74.6,
+            "peakCpuPercent": 197.8
+          },
+          "loadAvgBeforeAfter": [
+            [
+              25.93,
+              42.88,
+              32.64
+            ],
+            [
+              13.4,
+              28.53,
+              29.04
+            ]
+          ]
+        },
+        {
+          "runId": "32x1-mx9elq9m",
+          "transport": "socket",
+          "sessions": 32,
+          "sessionsRequested": 32,
+          "connectFailures": [],
+          "connectWallMs": 4276,
+          "connectMs": {
+            "n": 32,
+            "p50": 2483.6,
+            "p95": 4159.2,
+            "p99": 4265.1,
+            "max": 4265.1,
+            "mean": 2415.1
+          },
+          "opsAttempted": 640,
+          "opsOk": 640,
+          "opsFailed": 0,
+          "errorKinds": {},
+          "errorSamples": [],
+          "proxyStderrTail": [],
+          "staleGenerationRetries": 0,
+          "wallMs": 118071,
+          "throughputOpsPerSec": 5.4,
+          "writesPerSec": 2.7,
+          "latencyMs": {
+            "all": {
+              "n": 640,
+              "p50": 5054.9,
+              "p95": 13048.7,
+              "p99": 17796.6,
+              "max": 18870.8,
+              "mean": 5794.5
+            },
+            "get_context:view": {
+              "n": 320,
+              "p50": 5486.6,
+              "p95": 15938.8,
+              "p99": 18248.7,
+              "max": 18870.8,
+              "mean": 6512.7
+            },
+            "ctx_remember": {
+              "n": 160,
+              "p50": 5118,
+              "p95": 8837.2,
+              "p99": 10925.5,
+              "max": 11180.9,
+              "mean": 5507.1
+            },
+            "ctx_link": {
+              "n": 160,
+              "p50": 4777.7,
+              "p95": 5830.4,
+              "p99": 5925.7,
+              "max": 5948.4,
+              "mean": 4645.3
+            }
+          },
+          "sqliteLockErrorsToClients": 0,
+          "daemonLogLockLines": 0,
+          "daemonLogLockSamples": [],
+          "daemonLogErrorLines": 0,
+          "daemonLogErrorSamples": [],
+          "writes": {
+            "attempted": {
+              "facts": 160,
+              "links": 160
+            },
+            "acknowledged": {
+              "facts": 160,
+              "links": 160
+            }
+          },
+          "verification": {
+            "facts": {
+              "acknowledged": 160,
+              "rowsInStore": 160,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "links": {
+              "acknowledged": 160,
+              "rowsInStore": 160,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "graphIntegrity": "ok"
+          },
+          "daemonAndProxies": {
+            "peakRssMiB": 390,
+            "meanCpuPercent": 98.1,
+            "peakCpuPercent": 221.2
+          },
+          "loadAvgBeforeAfter": [
+            [
+              13.4,
+              28.53,
+              29.04
+            ],
+            [
+              8.29,
+              20.54,
+              25.68
+            ]
+          ]
+        }
+      ],
+      "contention": {
+        "sessions": 32,
+        "identicalFactsExpectedRows": 5,
+        "factRowsInStore": 5,
+        "identicalLinksExpectedRows": 5,
+        "linkRowsInStore": 5,
+        "distinctFactIdsReturnedPerFact": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "distinctLinkIdsReturnedPerLink": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "errors": 0,
+        "errorKinds": {},
+        "errorSamples": []
+      }
+    },
+    {
+      "clients": 64,
+      "coldStart": [
+        {
+          "sessions": 32,
+          "wallMs": 31214,
+          "failed": 32,
+          "staleUpgradeLockLeftBehind": false,
+          "failedWithUpgradeLockError": 0,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]"
+          ]
+        },
+        {
+          "sessions": 32,
+          "wallMs": 31450,
+          "failed": 32,
+          "staleUpgradeLockLeftBehind": false,
+          "failedWithUpgradeLockError": 0,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "runId": "64x0-mx9erv0c",
+          "transport": "socket",
+          "sessions": 64,
+          "sessionsRequested": 64,
+          "connectFailures": [],
+          "connectWallMs": 9287,
+          "connectMs": {
+            "n": 64,
+            "p50": 4579.1,
+            "p95": 8877.3,
+            "p99": 9278.3,
+            "max": 9278.3,
+            "mean": 4766.5
+          },
+          "opsAttempted": 1280,
+          "opsOk": 1280,
+          "opsFailed": 0,
+          "errorKinds": {},
+          "errorSamples": [],
+          "proxyStderrTail": [],
+          "staleGenerationRetries": 0,
+          "wallMs": 219704,
+          "throughputOpsPerSec": 5.8,
+          "writesPerSec": 2.9,
+          "latencyMs": {
+            "all": {
+              "n": 1280,
+              "p50": 10972.7,
+              "p95": 14243.3,
+              "p99": 14924.4,
+              "max": 15112.5,
+              "mean": 10795.1
+            },
+            "get_context:view": {
+              "n": 640,
+              "p50": 12030.9,
+              "p95": 14808.3,
+              "p99": 15005.6,
+              "max": 15112.5,
+              "mean": 11749.9
+            },
+            "ctx_remember": {
+              "n": 320,
+              "p50": 10818.5,
+              "p95": 13151.7,
+              "p99": 14625.4,
+              "max": 14784.8,
+              "mean": 10728.1
+            },
+            "ctx_link": {
+              "n": 320,
+              "p50": 8627.1,
+              "p95": 10928.1,
+              "p99": 11052.1,
+              "max": 11077.3,
+              "mean": 8952.6
+            }
+          },
+          "sqliteLockErrorsToClients": 0,
+          "daemonLogLockLines": 0,
+          "daemonLogLockSamples": [],
+          "daemonLogErrorLines": 0,
+          "daemonLogErrorSamples": [],
+          "writes": {
+            "attempted": {
+              "facts": 320,
+              "links": 320
+            },
+            "acknowledged": {
+              "facts": 320,
+              "links": 320
+            }
+          },
+          "verification": {
+            "facts": {
+              "acknowledged": 320,
+              "rowsInStore": 320,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "links": {
+              "acknowledged": 320,
+              "rowsInStore": 320,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "graphIntegrity": "ok"
+          },
+          "daemonAndProxies": {
+            "peakRssMiB": 714,
+            "meanCpuPercent": 104.6,
+            "peakCpuPercent": 193.3
+          },
+          "loadAvgBeforeAfter": [
+            [
+              15.14,
+              17.83,
+              23.75
+            ],
+            [
+              5.29,
+              10.42,
+              18.76
+            ]
+          ]
+        },
+        {
+          "runId": "64x1-mx9exnuf",
+          "transport": "socket",
+          "sessions": 64,
+          "sessionsRequested": 64,
+          "connectFailures": [],
+          "connectWallMs": 8908,
+          "connectMs": {
+            "n": 64,
+            "p50": 4402.9,
+            "p95": 8526.6,
+            "p99": 8896,
+            "max": 8896,
+            "mean": 4567.6
+          },
+          "opsAttempted": 1280,
+          "opsOk": 1280,
+          "opsFailed": 0,
+          "errorKinds": {},
+          "errorSamples": [],
+          "proxyStderrTail": [],
+          "staleGenerationRetries": 0,
+          "wallMs": 203834,
+          "throughputOpsPerSec": 6.3,
+          "writesPerSec": 3.1,
+          "latencyMs": {
+            "all": {
+              "n": 1280,
+              "p50": 9496.7,
+              "p95": 18171.6,
+              "p99": 19175.6,
+              "max": 19293.5,
+              "mean": 10013
+            },
+            "get_context:view": {
+              "n": 640,
+              "p50": 10661.3,
+              "p95": 18754.9,
+              "p99": 19231.6,
+              "max": 19293.5,
+              "mean": 11629.4
+            },
+            "ctx_remember": {
+              "n": 320,
+              "p50": 9150.2,
+              "p95": 13662.7,
+              "p99": 15084.6,
+              "max": 15333.7,
+              "mean": 9525.5
+            },
+            "ctx_link": {
+              "n": 320,
+              "p50": 6747.2,
+              "p95": 10260.7,
+              "p99": 10594,
+              "max": 10818.5,
+              "mean": 7267.8
+            }
+          },
+          "sqliteLockErrorsToClients": 0,
+          "daemonLogLockLines": 0,
+          "daemonLogLockSamples": [],
+          "daemonLogErrorLines": 0,
+          "daemonLogErrorSamples": [],
+          "writes": {
+            "attempted": {
+              "facts": 320,
+              "links": 320
+            },
+            "acknowledged": {
+              "facts": 320,
+              "links": 320
+            }
+          },
+          "verification": {
+            "facts": {
+              "acknowledged": 320,
+              "rowsInStore": 320,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "links": {
+              "acknowledged": 320,
+              "rowsInStore": 320,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "graphIntegrity": "ok"
+          },
+          "daemonAndProxies": {
+            "peakRssMiB": 554,
+            "meanCpuPercent": 103.4,
+            "peakCpuPercent": 206.2
+          },
+          "loadAvgBeforeAfter": [
+            [
+              5.29,
+              10.42,
+              18.76
+            ],
+            [
+              3.43,
+              6.93,
+              15.15
+            ]
+          ]
+        }
+      ],
+      "contention": {
+        "sessions": 32,
+        "identicalFactsExpectedRows": 5,
+        "factRowsInStore": 5,
+        "identicalLinksExpectedRows": 5,
+        "linkRowsInStore": 5,
+        "distinctFactIdsReturnedPerFact": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "distinctLinkIdsReturnedPerLink": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "errors": 0,
+        "errorKinds": {},
+        "errorSamples": []
+      }
+    },
+    {
+      "clients": 128,
+      "coldStart": [
+        {
+          "sessions": 32,
+          "wallMs": 37143,
+          "failed": 7,
+          "staleUpgradeLockLeftBehind": false,
+          "failedWithUpgradeLockError": 0,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]"
+          ]
+        },
+        {
+          "sessions": 32,
+          "wallMs": 37763,
+          "failed": 3,
+          "staleUpgradeLockLeftBehind": false,
+          "failedWithUpgradeLockError": 0,
+          "samples": [
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]",
+            "[{\"type\":\"text\",\"text\":\"ContextOS daemon unavailable: MCP error -32001: Request timed out. Run contextos daemon status to diagnose; retry the tool call.\"}]"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "runId": "128x0-mx9f6iwu",
+          "transport": "socket",
+          "sessions": 128,
+          "sessionsRequested": 128,
+          "connectFailures": [],
+          "connectWallMs": 15729,
+          "connectMs": {
+            "n": 128,
+            "p50": 8117,
+            "p95": 15091.3,
+            "p99": 15610.1,
+            "max": 15711.6,
+            "mean": 8080.5
+          },
+          "opsAttempted": 2560,
+          "opsOk": 2443,
+          "opsFailed": 117,
+          "errorKinds": {
+            "timeout": 117
+          },
+          "errorSamples": [
+            "get_context:view: MCP error -32001: Request timed out",
+            "get_context:view: MCP error -32001: Request timed out",
+            "get_context:view: MCP error -32001: Request timed out"
+          ],
+          "proxyStderrTail": [],
+          "staleGenerationRetries": 0,
+          "wallMs": 689173,
+          "throughputOpsPerSec": 3.5,
+          "writesPerSec": 1.9,
+          "latencyMs": {
+            "all": {
+              "n": 2443,
+              "p50": 24010.9,
+              "p95": 82852,
+              "p99": 101853.5,
+              "max": 119297.8,
+              "mean": 29558.6
+            },
+            "get_context:view": {
+              "n": 1163,
+              "p50": 24298.3,
+              "p95": 92266.6,
+              "p99": 107398.4,
+              "max": 119297.8,
+              "mean": 32462.4
+            },
+            "ctx_remember": {
+              "n": 640,
+              "p50": 22930.5,
+              "p95": 93288,
+              "p99": 100166.3,
+              "max": 101899.3,
+              "mean": 32924
+            },
+            "ctx_link": {
+              "n": 640,
+              "p50": 14336.2,
+              "p95": 33157.3,
+              "p99": 34613.8,
+              "max": 34722.9,
+              "mean": 20916.6
+            }
+          },
+          "sqliteLockErrorsToClients": 0,
+          "daemonLogLockLines": 0,
+          "daemonLogLockSamples": [],
+          "daemonLogErrorLines": 0,
+          "daemonLogErrorSamples": [],
+          "writes": {
+            "attempted": {
+              "facts": 640,
+              "links": 640
+            },
+            "acknowledged": {
+              "facts": 640,
+              "links": 640
+            }
+          },
+          "verification": {
+            "facts": {
+              "acknowledged": 640,
+              "rowsInStore": 640,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "links": {
+              "acknowledged": 640,
+              "rowsInStore": 640,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "graphIntegrity": "ok"
+          },
+          "daemonAndProxies": {
+            "peakRssMiB": 648,
+            "meanCpuPercent": 89.2,
+            "peakCpuPercent": 206.9
+          },
+          "loadAvgBeforeAfter": [
+            [
+              7.03,
+              7.48,
+              13.94
+            ],
+            [
+              7.73,
+              11.87,
+              13.28
+            ]
+          ]
+        },
+        {
+          "runId": "128x1-mx9fn2qv",
+          "transport": "socket",
+          "sessions": 128,
+          "sessionsRequested": 128,
+          "connectFailures": [],
+          "connectWallMs": 22137,
+          "connectMs": {
+            "n": 128,
+            "p50": 11351.4,
+            "p95": 21228.6,
+            "p99": 21983.8,
+            "max": 22117.1,
+            "mean": 11328
+          },
+          "opsAttempted": 2560,
+          "opsOk": 2498,
+          "opsFailed": 62,
+          "errorKinds": {
+            "timeout": 62
+          },
+          "errorSamples": [
+            "get_context:view: MCP error -32001: Request timed out",
+            "get_context:view: MCP error -32001: Request timed out",
+            "get_context:view: MCP error -32001: Request timed out"
+          ],
+          "proxyStderrTail": [],
+          "staleGenerationRetries": 0,
+          "wallMs": 723203,
+          "throughputOpsPerSec": 3.5,
+          "writesPerSec": 1.8,
+          "latencyMs": {
+            "all": {
+              "n": 2498,
+              "p50": 31741.7,
+              "p95": 56307.7,
+              "p99": 110732.9,
+              "max": 119563.8,
+              "mean": 33610.3
+            },
+            "get_context:view": {
+              "n": 1218,
+              "p50": 37017,
+              "p95": 87246.4,
+              "p99": 115804.1,
+              "max": 119563.8,
+              "mean": 40953.7
+            },
+            "ctx_remember": {
+              "n": 640,
+              "p50": 31337.7,
+              "p95": 44902.8,
+              "p99": 49461.9,
+              "max": 50315.7,
+              "mean": 32237.2
+            },
+            "ctx_link": {
+              "n": 640,
+              "p50": 19282.6,
+              "p95": 26707.2,
+              "p99": 41104.1,
+              "max": 44916.3,
+              "mean": 21007.8
+            }
+          },
+          "sqliteLockErrorsToClients": 0,
+          "daemonLogLockLines": 0,
+          "daemonLogLockSamples": [],
+          "daemonLogErrorLines": 0,
+          "daemonLogErrorSamples": [],
+          "writes": {
+            "attempted": {
+              "facts": 640,
+              "links": 640
+            },
+            "acknowledged": {
+              "facts": 640,
+              "links": 640
+            }
+          },
+          "verification": {
+            "facts": {
+              "acknowledged": 640,
+              "rowsInStore": 640,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "links": {
+              "acknowledged": 640,
+              "rowsInStore": 640,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "graphIntegrity": "ok"
+          },
+          "daemonAndProxies": {
+            "peakRssMiB": 601,
+            "meanCpuPercent": 94.1,
+            "peakCpuPercent": 223.3
+          },
+          "loadAvgBeforeAfter": [
+            [
+              7.73,
+              11.87,
+              13.28
+            ],
+            [
+              4.97,
+              9.09,
+              11.43
+            ]
+          ]
+        }
+      ],
+      "contention": {
+        "sessions": 32,
+        "identicalFactsExpectedRows": 5,
+        "factRowsInStore": 5,
+        "identicalLinksExpectedRows": 5,
+        "linkRowsInStore": 5,
+        "distinctFactIdsReturnedPerFact": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "distinctLinkIdsReturnedPerLink": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "errors": 0,
+        "errorKinds": {},
+        "errorSamples": []
+      }
+    }
+  ],
+  "finishedAt": "2026-12-04T20:39:14.992Z",
+  "loadAvgAtEnd": [
+    4.46,
+    8.24,
+    10.95
+  ]
+}

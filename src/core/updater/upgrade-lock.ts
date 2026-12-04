@@ -14,6 +14,14 @@ interface UpgradeLockRecord {
   startedAt: number;
 }
 
+/** Another live process already holds the upgrade lock; callers may wait for it and re-evaluate. */
+export class UpgradeLockHeldError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('Another ContextOS upgrade is already in progress, or its lock is unreadable.', options);
+    this.name = 'UpgradeLockHeldError';
+  }
+}
+
 export function getUpgradeLockPath(): string {
   return path.join(os.homedir(), '.contextos', 'upgrade.lock');
 }
@@ -74,6 +82,9 @@ export function isUpgradeInProgress(): boolean {
 
 export async function waitForUpgradeToFinish(timeoutMs = 120_000): Promise<void> {
   const startedAt = Date.now();
+  // A lock is briefly empty between its exclusive create and the first write, and a waiting
+  // process can observe several holders in turn. Only a lock that stays unreadable counts.
+  let unreadableSince: number | undefined;
   while (isUpgradeInProgress()) {
     const token = getActiveUpgradeToken();
     if (token && process.env.CONTEXTOS_UPGRADE_TOKEN === token) return;
@@ -83,7 +94,9 @@ export async function waitForUpgradeToFinish(timeoutMs = 120_000): Promise<void>
         `A stale ContextOS upgrade lock owned by PID ${record.pid} remains at ${getUpgradeLockPath()}. Confirm no upgrade is running, remove the lock file, then retry.`
       );
     }
-    if (!record && Date.now() - startedAt >= 300) {
+    if (record) unreadableSince = undefined;
+    else unreadableSince ??= Date.now();
+    if (!record && Date.now() - unreadableSince! >= 300) {
       throw new Error(
         `The ContextOS upgrade lock at ${getUpgradeLockPath()} is unreadable. Inspect it before retrying.`
       );
@@ -121,10 +134,7 @@ export function createUpgradeLock(): { token: string; release: () => void } {
           { cause: error }
         );
       }
-      throw new Error(
-        'Another ContextOS upgrade is already in progress, or its lock is unreadable.',
-        { cause: error }
-      );
+      throw new UpgradeLockHeldError({ cause: error });
     } else {
       throw error;
     }

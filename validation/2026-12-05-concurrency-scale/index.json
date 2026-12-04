@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "tool": "scripts/bench/concurrency-scale.mjs",
+  "startedAt": "2026-12-04T22:09:20.536Z",
+  "machine": {
+    "platform": "darwin arm64",
+    "osRelease": "25.6.0",
+    "cpuModel": "Apple M4",
+    "logicalCpus": 10,
+    "memoryGiB": 16,
+    "node": "v22.21.1",
+    "storage": "local SSD",
+    "loadAvgAtStart": [
+      3.01,
+      5.04,
+      8.23
+    ]
+  },
+  "options": {
+    "phases": [
+      "index"
+    ],
+    "repos": 60,
+    "worktrees": 12,
+    "seed": 42,
+    "indexConcurrency": [
+      1,
+      4
+    ],
+    "clients": [
+      8,
+      16,
+      32
+    ],
+    "transport": "stdio",
+    "ops": 60,
+    "mix": [
+      2,
+      1,
+      1
+    ],
+    "repeats": 3,
+    "groupReadEvery": 6,
+    "incrementalRepos": [
+      8,
+      32
+    ],
+    "edits": 3,
+    "workDir": "<work>",
+    "out": "<work>/results/index-final.json",
+    "keep": false
+  },
+  "fixtures": {
+    "repos": 60,
+    "worktrees": 17,
+    "checkouts": 77,
+    "totalFiles": 4971,
+    "totalSourceBytes": 5460699,
+    "filesPerRepo": {
+      "min": 8,
+      "p50": 33,
+      "p90": 207,
+      "max": 525
+    },
+    "generationMs": 6470
+  },
+  "index": [
+    {
+      "concurrency": 1,
+      "repos": 60,
+      "wallMs": 138426,
+      "perRepoWallMs": {
+        "n": 60,
+        "p50": 2113.4,
+        "p95": 3027.1,
+        "p99": 6465.5,
+        "max": 6465.5,
+        "mean": 2307.1
+      },
+      "perProcessPeakRssMiB": {
+        "max": 334,
+        "p50": 233
+      },
+      "checkoutsRegistered": 77,
+      "checkoutsExpected": 77,
+      "checkoutsReady": 77,
+      "indexedFiles": 7003,
+      "indexedChunks": 70401,
+      "failedFiles": 0,
+      "failedRepoAdds": 0,
+      "errors": [],
+      "dbBytes": 208941274,
+      "dbBytesPerIndexedFile": 29836,
+      "filesPerSecond": 50.6,
+      "sourceMiBPerSecond": 0.04,
+      "loadAvgBeforeAfter": [
+        [
+          2.71,
+          4.91,
+          8.15
+        ],
+        [
+          3.66,
+          4.48,
+          7.48
+        ]
+      ],
+      "slowestRepos": [
+        {
+          "tag": "r40",
+          "wallMs": 6466,
+          "files": 525
+        },
+        {
+          "tag": "r55",
+          "wallMs": 3394,
+          "files": 518
+        },
+        {
+          "tag": "r28",
+          "wallMs": 3071,
+          "files": 207
+        }
+      ]
+    },
+    {
+      "concurrency": 4,
+      "repos": 60,
+      "wallMs": 47359,
+      "perRepoWallMs": {
+        "n": 60,
+        "p50": 2730.8,
+        "p95": 4550.6,
+        "p99": 11787.4,
+        "max": 11787.4,
+        "mean": 3102.9
+      },
+      "perProcessPeakRssMiB": {
+        "max": 338,
+        "p50": 231
+      },
+      "checkoutsRegistered": 77,
+      "checkoutsExpected": 77,
+      "checkoutsReady": 77,
+      "indexedFiles": 7003,
+      "indexedChunks": 70401,
+      "failedFiles": 0,
+      "failedRepoAdds": 0,
+      "errors": [],
+      "dbBytes": 209072346,
+      "dbBytesPerIndexedFile": 29855,
+      "filesPerSecond": 147.9,
+      "sourceMiBPerSecond": 0.11,
+      "loadAvgBeforeAfter": [
+        [
+          3.66,
+          4.48,
+          7.48
+        ],
+        [
+          5.63,
+          4.89,
+          7.44
+        ]
+      ],
+      "slowestRepos": [
+        {
+          "tag": "r40",
+          "wallMs": 11787,
+          "files": 525
+        },
+        {
+          "tag": "r55",
+          "wallMs": 5740,
+          "files": 518
+        },
+        {
+          "tag": "r58",
+          "wallMs": 4918,
+          "files": 364
+        }
+      ]
+    }
+  ],
+  "firstUseSetupAfterRegistering": {
+    "checkoutsExpected": 77,
+    "checkoutsAfter": 77,
+    "checkoutsReady": 77,
+    "indexedFilesAfter": 7003,
+    "indexedChunksAfter": 70401,
+    "dbBytesAfter": 208988624,
+    "wallMs": 34676,
+    "peakRssMiB": 401,
+    "exitCode": 0
+  },
+  "finishedAt": "2026-12-04T22:13:18.767Z",
+  "loadAvgAtEnd": [
+    5.37,
+    4.91,
+    7.34
+  ]
+}
