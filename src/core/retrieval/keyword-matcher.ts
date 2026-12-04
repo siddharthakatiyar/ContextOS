@@ -257,7 +257,7 @@ export class KeywordMatcher {
         // Prefer longer/more specific class names (SessionStore before Session)
         const classHits = symbolHits
           .filter((h) => (h.symbolKind === 'class' || h.symbolKind === 'struct') && h.symbolName)
-          .sort((a, b) => b.symbolName!.length - a.symbolName!.length);
+          .sort((a, b) => b.symbolName!.length - a.symbolName!.length || a.id.localeCompare(b.id));
         for (const hit of classHits) {
           if (expanded >= MAX_CLASS_EXPAND_PER_ID) break;
           exactSymbolHits.push(
@@ -418,7 +418,7 @@ export class KeywordMatcher {
         let expanded = 0;
         const classHits = exact
           .filter((h) => (h.symbolKind === 'class' || h.symbolKind === 'struct') && h.symbolName)
-          .sort((a, b) => b.symbolName!.length - a.symbolName!.length);
+          .sort((a, b) => b.symbolName!.length - a.symbolName!.length || a.id.localeCompare(b.id));
         for (const hit of classHits) {
           if (expanded >= MAX_CLASS_EXPAND_PER_ID) break;
           exactHits.push(

@@ -1,4 +1,5 @@
 import { recordKnowledgeOperation } from '../../core/knowledge/audit.js';
+import { canonicalize } from '../../utils/canonical-json.js';
 import { loadConfig } from '../../config/index.js';
 import { knowledgeWriteSchema } from '../knowledge-write-schema.js';
 import {
@@ -264,12 +265,16 @@ export function createWorkspaceKnowledgeContext(
     truncated: link.rationale.length > 240,
     evidence: { count: link.evidence.length, refs: [...new Set(link.evidence.map((e) => e.ref))] }
   });
-  const result = (value: unknown) => ({
-    content: [{ type: 'text' as const, text: JSON.stringify(value) }],
-    ...(value && typeof value === 'object' && !Array.isArray(value)
-      ? { structuredContent: value as Record<string, unknown> }
-      : {})
-  });
+  const result = (raw: unknown) => {
+    // Sorted keys at every depth: equal data serializes to equal bytes.
+    const value = canonicalize(raw);
+    return {
+      content: [{ type: 'text' as const, text: JSON.stringify(value) }],
+      ...(value && typeof value === 'object' && !Array.isArray(value)
+        ? { structuredContent: value as Record<string, unknown> }
+        : {})
+    };
+  };
   const wrap =
     (
       action: (

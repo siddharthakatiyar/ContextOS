@@ -106,6 +106,7 @@ export const defaultConfig: ContextOSConfig = {
 
   memoryInjection: 'relevant',
   sentDedupEnabled: true,
+  deterministicOutput: false,
   legacyTools: false,
   tokenCalibration: 1.0,
   framingReserve: 48,

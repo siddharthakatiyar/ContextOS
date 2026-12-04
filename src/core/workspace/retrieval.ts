@@ -156,22 +156,29 @@ export async function retrieveWorkspace(
       const permitted = scope.sources
         .filter((source) => !unavailableSources.some((failed) => failed.repoId === source.repoId))
         .map((source) => source.repoId);
-      const learned = await learnRetrievedImports(
-        graph,
-        scope.sources.filter((source) => permitted.includes(source.repoId)),
-        (id) => {
-          const source = runtime.registry.resolve(id);
-          return { source, db: runtime.get(source).db.getInstance() };
-        },
-        chunks,
-        signal
+      // Learning persists new links on read, so a result would depend on earlier queries.
+      // deterministicOutput keeps retrieval read-only.
+      const deterministic = scope.sources.some(
+        (source) => loadConfig({ cwd: source.rootPath }).deterministicOutput
       );
+      const learned = deterministic
+        ? { learnedLinks: [], linkSuggestions: [], sourceRefs: [] }
+        : await learnRetrievedImports(
+            graph,
+            scope.sources.filter((source) => permitted.includes(source.repoId)),
+            (id) => {
+              const source = runtime.registry.resolve(id);
+              return { source, db: runtime.get(source).db.getInstance() };
+            },
+            chunks,
+            signal
+          );
       learnedLinks = learned.learnedLinks;
       linkSuggestions = learned.linkSuggestions;
       const seen = new Set(chunks.map((chunk) => chunk.id));
       let frontier = chunks
         .slice()
-        .sort((a, b) => b.score - a.score)
+        .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
         .slice(0, 10)
         .map((chunk) => chunk.id);
       frontier = [...new Set([...frontier, ...learned.sourceRefs])];

@@ -182,7 +182,9 @@ export function scoreChunks(
     entityScores.set(e.entity, e.score);
   }
 
-  const now = Date.now();
+  // Recency is measured against the newest candidate, not the wall clock, so the same index
+  // content, query and config rank identically no matter when the query runs.
+  const now = chunks.reduce((newest, chunk) => Math.max(newest, chunk.updatedAt || 0), 0);
 
   const scored = chunks
     .map((chunk) => {

@@ -59,6 +59,12 @@ export interface ContextOSConfig {
   };
   memoryInjection: 'relevant' | 'always' | 'off';
   sentDedupEnabled: boolean;
+  /**
+   * Byte-stable retrieval output: ignore persisted feedback adjustments and per-session
+   * "already sent" dedup so the same query, index state, budget and config always compile to the
+   * same bytes. Default false.
+   */
+  deterministicOutput: boolean;
   legacyTools: boolean;
   tokenCalibration: number;
   framingReserve: number;
@@ -120,6 +126,7 @@ export const configJsonSchema = z
       .optional(),
     memoryInjection: z.enum(['relevant', 'always', 'off']).optional(),
     sentDedupEnabled: z.boolean().optional(),
+    deterministicOutput: z.boolean().optional(),
     legacyTools: z.boolean().optional(),
     tokenCalibration: z.number().positive().optional(),
     framingReserve: z.number().nonnegative().optional(),

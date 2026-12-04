@@ -364,7 +364,7 @@ export function collectSignalTerms(
   }
   return [...terms]
     .filter((t) => t.length >= 4 && t.length < 64)
-    .sort((a, b) => b.length - a.length)
+    .sort((a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, 40);
 }
 
@@ -887,7 +887,10 @@ export function collectCompanions(
     const sameFile = deduped.filter(
       (s) => s.sourceFile === leaderFile && !primaryIds.has(s.id) && !isTestFile(s)
     );
-    sameFile.sort((a, b) => Number(contentHitsSignal(b)) - Number(contentHitsSignal(a)));
+    sameFile.sort(
+      (a, b) =>
+        Number(contentHitsSignal(b)) - Number(contentHitsSignal(a)) || a.id.localeCompare(b.id)
+    );
     for (const s of sameFile) {
       tryPushCompanion(s);
       const limit = ctx.opts?.tier === 'exact' ? 2 : 5;
@@ -980,6 +983,7 @@ export function packToBudget(
   const suppressSent =
     ctx.opts?.sentRegistry !== null &&
     config.sentDedupEnabled !== false &&
+    !config.deterministicOutput &&
     config.memoryInjection !== 'off';
   const sentRegistry = ctx.opts?.sentRegistry ?? globalSentRegistry;
 
