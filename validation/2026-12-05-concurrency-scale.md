@@ -174,7 +174,7 @@ between calls, so real capacity is higher. Treat the numbers as ceilings for pla
 | Data integrity under concurrency | No lost, duplicated or half-applied writes up to 128 sessions | No limit found |
 | Sessions per workspace daemon (60-repo group) | Throughput flat near 7 ops/s from 8 to 64 sessions; p95 about 3.3 s at 16 and 6.1 s at 32 (stdio); 128 sessions hit client timeouts | **16** for interactive latency, **32** as a hard cap; do not rely on 64 or more |
 | Sessions per daemon (8-repo group) | 8 sessions: p50 about 0.2 s; 32 sessions: p50 1.3 to 2.0 s | 32 |
-| Group size | Per-call cost grew about 5 times from 8 to 60 repos | **20 projects or fewer** per group for sub-second calls until the registry fix below lands (extrapolated from two points) |
+| Group size | Per-call cost grew about 5 times from 8 to 60 repos | **20 projects or fewer** per group for sub-second calls (extrapolated from two points; the registry fix below removed the per-checkout filesystem walk but group-wide retrieval is still linear in group size) |
 | Group-wide retrieval (`all_repos`) | p50 10 to 50 s at 8 to 32 sessions on 77 checkouts; halves overall throughput | Avoid on groups above 20 checkouts, or keep to a few concurrent callers |
 | Memory | Daemon 370 to 890 MiB; about 50 MiB per stdio session (two Node processes); 2.2 GiB total at 32 stdio sessions | Budget about 1 GiB plus 50 MiB per stdio session |
 | Initial indexing | 51 files/s serial, 148 files/s with 4 in parallel; ≤ 338 MiB per process | Use up to 4 parallel `repo add`; budget about 30 KB of disk per file |
@@ -200,11 +200,13 @@ Both fail without the fix.
 ### Larger issues, not fixed here
 
 1. **Every call walks the whole group with synchronous `realpathSync`.** About 58% of daemon CPU in the
-   profile. Memoising canonical paths per registry revision should help a lot, but it touches identity and
-   reconcile logic and needs its own review.
+   profile. **Fixed in the follow-up below** (`WorkspaceRegistry.project()` resolved the selector's real path once per
+   registered project; it now resolves it at most once per call, and not at all for IDs and names).
 2. **No fairness or backpressure on the single event loop.** One group-wide `get_context` blocks every
    other session's reads and writes for seconds; at 128 sessions clients time out rather than being refused.
-3. **First-use setup is O(checkouts) and holds the global upgrade lock.** 35 s for 77 checkouts. Other
+   **Partly addressed in the follow-up below** (round-robin admission and bounded queues). A single synchronous
+   retrieval over many checkouts still occupies the loop until it finishes.
+3. **First-use setup is O(checkouts) and holds the global upgrade lock.** *(Not changed in the follow-up.)* 35 s for 77 checkouts. Other
    sessions wait behind it and can hit the proxy's request timeout. During this work a first-use process
    killed mid-setup (during harness teardown) was seen to leave `upgrade.lock` behind once; every later
    command then refused to run until the file was removed by hand. This was observed once and not
@@ -216,6 +218,65 @@ Both fail without the fix.
 Also noted, not bugs: `serve` makes an advisory npm-registry request on start (bounded; the benchmark stubs
 it); the first `ctx_link` after a daemon (re)start can be rejected once with a stale generation while views
 reconcile, which is the designed optimistic-concurrency behaviour.
+
+## Follow-up: realpath walk and call fairness (roadmap item 10 follow-up)
+
+Same harness, reduced size so it finishes in minutes: `npm run bench:scale -- --phases sessions --repos 30
+--worktrees 8 --clients 8,16 --ops 20 --repeats 1` (30 repositories, 38 checkouts, stdio, group-wide read on every sixth
+read slot, one run per level). Before is `main` at `3af90a3`; after adds the changes below. Raw results:
+[`2026-12-05-concurrency-scale-followup/`](2026-12-05-concurrency-scale-followup/). The machine was shared with other
+agents (one-minute load 6.8 at the end of the before run, 4.2 after), so a single run's latencies carry noise of tens of
+percent.
+
+### What changed
+
+* **`WorkspaceRegistry.project()`** compared every registered project's root against `canonical(selector)`, which
+  evaluated a synchronous `realpathSync` per project, and `views()`, `worktrees()` and `reconcileProjects()` call it for
+  every project. It now matches IDs and names first and resolves the selector's real path lazily, at most once per call.
+  No path is remembered between calls, so there is nothing to invalidate: a checkout that is moved, deleted or replaced by
+  a symlink is resolved from the filesystem as it is at the time of the call, exactly as before. (A cross-call cache keyed
+  by path would need invalidation on registry revisions and watcher events and could resolve a moved checkout to the wrong
+  project for as long as it was stale; the per-call form removes the cost without that risk.)
+* **`src/mcp/call-scheduler.ts`** admits tool calls through a per-session FIFO queue served round-robin across sessions,
+  with at most 4 calls in flight (`CONTEXTOS_MAX_CONCURRENT_CALLS`). Backpressure is explicit: a session with more than 16
+  calls waiting (`CONTEXTOS_MAX_QUEUED_CALLS_PER_SESSION`) or a daemon with more than 256 waiting
+  (`CONTEXTOS_MAX_QUEUED_CALLS`) refuses the call at once with `ContextOS is busy: ...` instead of letting it wait
+  until the client times out.
+
+### Profile of the daemon (8 sessions, same load)
+
+| | Before | After |
+| --- | --- | --- |
+| Daemon busy CPU (non-idle) | 24.6 s | 23.7 s |
+| `WorkspaceRegistry.project()` (inclusive) | 5.86 s (23.8%) | not among the top 45 frames |
+| `fs.realpathSync` (inclusive) | 5.68 s (23.1%) | 1.28 s (5.4%); remaining callers are the indexer and runtime, not the registry |
+| `lstat` self | 2.95 s | 0.95 s |
+| `findByFileStem` (group-wide retrieval) | 7.5 s (30%) | 7.9 s (33%) |
+
+At 60 repositories the original profile put the walk at 58% of busy CPU; at this reduced size it was 23%, which is
+consistent with a cost that grows with the number of checkouts.
+
+### Throughput and latency
+
+| Sessions | Throughput ops/s (before / after) | p50 / p95 ms before | p50 / p95 ms after | Group-wide read p50 ms (before / after) | Lost / duplicated / failed |
+| --- | --- | --- | --- | --- | --- |
+| 8 | 7.3 / 6.0 | 495 / 5,465 | 522 / 5,872 | 5,465 / 5,872 | 0 / 0 / 0 both runs |
+| 16 | 7.5 / 8.1 | 992 / 8,999 | 671 / 9,199 | 8,999 / 8,244 | 0 / 0 / 0 both runs |
+
+**These numbers do not show a measurable end-to-end gain.** Removing 17% of busy CPU should lift throughput, but it is
+smaller than the run-to-run noise on this shared machine, and with only a handful of group-wide reads per run the
+latency percentiles are dominated by those reads. Treat the profile, not the throughput table, as the evidence for the
+registry fix. The rest of the per-call cost is group-wide retrieval itself (`findByFileStem` runs a `LIKE` scan of each
+checkout's file index), which is unchanged and is now the largest single item.
+
+### What is still open
+
+* A group-wide `get_context` is one synchronous retrieval over every checkout and still occupies the event loop until it
+  finishes; the scheduler orders and bounds calls but cannot preempt a running one. Yield points inside retrieval need
+  that code path made asynchronous and were not attempted here.
+* The benchmark's closed loop never has more than one call outstanding per session, so it does not reach the queue limits;
+  backpressure is covered by unit tests (`tests/mcp/call-scheduler.test.ts`), not measured under overload.
+* First-use setup still holds the global upgrade lock for time proportional to the number of checkouts (item 3 above).
 
 ## Limitations of this study
 

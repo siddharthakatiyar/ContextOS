@@ -2,6 +2,8 @@ import { withSessionEnvironment } from '../core/knowledge/session-context.js';
 import { workspaceToolRegistry } from './tool-registry.js';
 import { withToolAnnotations } from './tool-annotations.js';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { processCallScheduler } from './call-scheduler.js';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -68,15 +70,19 @@ export function createWorkspaceToolContext(
   }
 ) {
   const originalServer = withToolAnnotations(server);
+  // Calls from this connection share one fairness queue; see call-scheduler.ts.
+  const schedulerSession = crypto.randomUUID();
   const withWorkspaceContext =
     (name: string, handler: Handler): Handler =>
     async (args) => {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await runtime.withSnapshot(() =>
-            options.sessionEnvironment
-              ? withSessionEnvironment(options.sessionEnvironment, () => handler(args))
-              : handler(args)
+          return await processCallScheduler.run(schedulerSession, () =>
+            runtime.withSnapshot(() =>
+              options.sessionEnvironment
+                ? withSessionEnvironment(options.sessionEnvironment, () => handler(args))
+                : handler(args)
+            )
           );
         } catch (error) {
           if (name !== 'get_context' || attempt > 0 || !(error instanceof ReadinessChangedError))

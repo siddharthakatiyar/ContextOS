@@ -425,21 +425,27 @@ export class WorkspaceRegistry {
     }));
   }
   project(selector: string): Project {
-    const direct = this.projects().find(
-      (p) => p.id === selector || p.name === selector || p.rootPath === canonical(selector)
-    );
+    const projects = this.projects();
+    // Resolve the selector's real path at most once per call, and only when it is not already an
+    // ID or name: evaluating `canonical(selector)` inside each predicate cost one synchronous
+    // realpath per registered project on every call. Nothing is cached across calls, so a checkout
+    // that moves or is replaced by a symlink is never resolved from a stale entry.
+    let selectorRoot: string | undefined;
+    const selectorPath = () => (selectorRoot ??= canonical(selector));
+    const direct =
+      projects.find((p) => p.id === selector || p.name === selector) ??
+      projects.find((p) => p.rootPath === selectorPath());
     if (direct) return direct;
-    const aliases = this.projects().filter((p) => path.basename(p.rootPath) === selector);
+    const aliases = projects.filter((p) => path.basename(p.rootPath) === selector);
     if (aliases.length > 1)
       throw new Error(
         `Ambiguous repository directory ${selector}; select a project ID or name: ${aliases.map((p) => p.name).join(', ')}`
       );
     if (aliases.length === 1) return aliases[0];
     const view = this.views().find(
-      (v) =>
-        v.repoId === selector || v.worktreeId === selector || v.rootPath === canonical(selector)
+      (v) => v.repoId === selector || v.worktreeId === selector || v.rootPath === selectorPath()
     );
-    const found = view && this.projects().find((p) => p.id === view.projectId);
+    const found = view && projects.find((p) => p.id === view.projectId);
     if (!found) {
       const distance = (a: string, b: string) => {
         let row = Array.from({ length: b.length + 1 }, (_, i) => i);
