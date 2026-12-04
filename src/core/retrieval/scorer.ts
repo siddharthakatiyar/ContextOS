@@ -4,6 +4,7 @@ import { ExpandedEntity } from '../graph/expander.js';
 import { loadConfig } from '../../config/index.js';
 import path from 'path';
 import { rawChunkMultiplier } from './ranking-signals.js';
+import { compareStrings } from '../../utils/compare.js';
 
 const PRIMARY_EXPORT_RE =
   /^(extract|parse|compile|expand|start|init|register|create|add|search|match|load|merge|detect|apply|stem)/i;
@@ -328,7 +329,7 @@ export function scoreChunks(
       finalScore *= layerBoosts[chunk.layer as keyof typeof layerBoosts] ?? 1.0;
 
       // Recency: prefer newer updated_at (mild, post-fusion)
-      if (chunk.updatedAt) {
+      if (chunk.updatedAt && opts?.recency !== false) {
         const ageDays = Math.max(0, (now - chunk.updatedAt) / 86_400_000);
         finalScore *= 1 + 0.12 * Math.exp(-ageDays / 45);
       }
@@ -390,7 +391,7 @@ export function scoreChunks(
 
   // Sort by score descending; use chunk ID as a stable tiebreaker so ordering
   // is deterministic across runs even when float scores are equal.
-  scored.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  scored.sort((a, b) => b.score - a.score || compareStrings(a.id, b.id));
 
   // Apply progressive diversity filter
   // Same-class methods are complementary (not redundant) — allow more before demoting.
@@ -416,7 +417,7 @@ export function scoreChunks(
     }
 
     // Re-sort after demotions; stable tiebreaker keeps order deterministic.
-    diverse.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+    diverse.sort((a, b) => b.score - a.score || compareStrings(a.id, b.id));
   } else {
     diverse.push(...scored);
   }

@@ -1,5 +1,6 @@
 import { RelationshipsRepo } from '../storage/relationships-repo.js';
 import { STOPWORDS } from '../../utils/stopwords.js';
+import { compareStrings } from '../../utils/compare.js';
 
 export interface ExpandedEntity {
   repoId?: string;
@@ -40,7 +41,7 @@ export class GraphExpander {
       relType?: string;
     }) => {
       queue.push(item);
-      queue.sort((a, b) => b.weight - a.weight || a.entity.localeCompare(b.entity));
+      queue.sort((a, b) => b.weight - a.weight || compareStrings(a.entity, b.entity));
     };
 
     const results: ExpandedEntity[] = [];

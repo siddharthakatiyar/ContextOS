@@ -40,6 +40,7 @@ New surfaces start experimental, per [`rfcs/README.md`](rfcs/README.md): they ar
 - **Tool-schema compatibility:** the `contextos tools schema` command (`--provider`, `--flat`, `--check`, `--legacy`), the flat schema variant and the per-provider rules in [`docs/TOOL_SCHEMA_COMPATIBILITY.md`](docs/TOOL_SCHEMA_COMPATIBILITY.md). Provider rules are tracked from their documentation and may change in minor releases.
 - **Commit-pinned views (RFC 0006):** `contextos commit index|query|verify|list|remove`, the `projects/<id>/commits/<sha>/` on-disk layout and the per-chunk `commit`/`blobOid`/`chunkHash` fields they report. See [`docs/COMMIT_VIEWS.md`](docs/COMMIT_VIEWS.md).
 - **Promote-on-merge:** `contextos task promote`, the `ctx_maintain` `task_promote` action (`args: {task_id, merge_commit}`) and its preview and result fields, `promoteOnMerge()`, and the drop reasons in [`docs/PROMOTE_ON_MERGE.md`](docs/PROMOTE_ON_MERGE.md). The choice of verification view (the registered view at the merge commit) may change once commit-pinned views can hold knowledge.
+- **Context packs (RFC 0004):** `contextos pack` and `contextos pack verify`, the `contextos.pack.request/v1` and `contextos.pack/v1` documents, and the `engine.ranker` and render-text rules they depend on. Facts and links are empty until knowledge at a commit exists. See [`docs/CONTEXT_PACKS.md`](docs/CONTEXT_PACKS.md).
 - **Byte-stable output:** the `deterministicOutput` configuration key and the guarantee described in [`docs/DETERMINISM.md`](docs/DETERMINISM.md).
 
 ## Deprecation policy

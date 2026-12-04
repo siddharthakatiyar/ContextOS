@@ -162,4 +162,50 @@ describe('commit-pinned views (experimental)', () => {
     );
     expect((await indexCommitView(target, first)).reused).toBe(false);
   });
+
+  it('rebuilds with --force into a temporary database and swaps it in atomically', async () => {
+    await indexCommitView(target, first);
+    const dbPath = commitViewDatabasePath(target.projectId, first, home);
+    const dir = path.dirname(dbPath);
+    const before = fs.readFileSync(dbPath);
+
+    // An interrupted forced rebuild leaves the live view exactly as it was.
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      indexCommitView(target, first, { force: true, signal: controller.signal })
+    ).rejects.toThrow();
+    expect(fs.readFileSync(dbPath).equals(before)).toBe(true);
+    expect(fs.readdirSync(dir)).toEqual(['index.db']);
+    expect(
+      (await queryCommitView(target, first, 'computeInvoiceTotal')).chunks.length
+    ).toBeGreaterThan(0);
+
+    // A successful one replaces the file as a single self-contained database.
+    const rebuilt = await indexCommitView(target, first, { force: true });
+    expect(rebuilt.reused).toBe(false);
+    expect(fs.readdirSync(dir)).toEqual(['index.db']);
+    expect(await verifyCommitView(target, first)).toMatchObject({ ok: true, checked: 1 });
+  });
+
+  it('opens the view read-only for queries and verification', async () => {
+    await indexCommitView(target, first);
+    const dbPath = commitViewDatabasePath(target.projectId, first, home);
+    const before = fs.readFileSync(dbPath);
+    // Nothing in the view's directory is writable, so any read-write open would fail.
+    fs.chmodSync(dbPath, 0o444);
+    fs.chmodSync(path.dirname(dbPath), 0o555);
+    try {
+      expect(
+        (await queryCommitView(target, first, 'computeInvoiceTotal')).chunks.length
+      ).toBeGreaterThan(0);
+      expect(await verifyCommitView(target, first)).toMatchObject({ ok: true });
+    } finally {
+      fs.chmodSync(path.dirname(dbPath), 0o755);
+      fs.chmodSync(dbPath, 0o644);
+    }
+    // A read-write open would switch the journal mode, rewriting the header and adding a WAL.
+    expect(fs.readFileSync(dbPath).equals(before)).toBe(true);
+    expect(fs.readdirSync(path.dirname(dbPath))).toEqual(['index.db']);
+  });
 });
