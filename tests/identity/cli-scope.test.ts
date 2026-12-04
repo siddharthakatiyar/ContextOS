@@ -29,23 +29,20 @@ function repository(name: string, remote?: string): string {
   return root;
 }
 function cli(...args: string[]): string {
-  return execFileSync(
-    process.execPath,
-    ['--import', import.meta.resolve('tsx'), path.resolve('bin/contextos.ts'), ...args],
-    {
-      cwd: temp,
-      env: {
-        ...process.env,
-        HOME: path.join(temp, 'home'),
-        USERPROFILE: path.join(temp, 'home'),
-        CONTEXTOS_SKIP_SETUP: '1',
-        CONTEXTOS_EMBEDDINGS: '0'
-      },
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 60_000
-    }
-  );
+  // The built CLI (CI builds before testing) starts much faster than transpiling through tsx.
+  return execFileSync(process.execPath, [path.resolve('dist/bin/contextos.js'), ...args], {
+    cwd: temp,
+    env: {
+      ...process.env,
+      HOME: path.join(temp, 'home'),
+      USERPROFILE: path.join(temp, 'home'),
+      CONTEXTOS_SKIP_SETUP: '1',
+      CONTEXTOS_EMBEDDINGS: '0'
+    },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 60_000
+  });
 }
 const register = async (root: string, options: Parameters<typeof initializeProject>[1] = {}) =>
   initializeProject(root, { index: false, integrations: false, ...options });
