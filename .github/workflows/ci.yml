@@ -56,7 +56,7 @@ jobs:
           node scripts/legacy-upgrade-test.mjs "$RELEASE_TARBALL" "$RUNNER_TEMP/$LEGACY_TARBALL" "$RUNNER_TEMP/legacy-upgrade-test.json"
       - name: Upload installed-package validation report
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22.x' && always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-package-validation
           path: |
@@ -86,7 +86,7 @@ jobs:
           npm run test:packed-install -- "$RUNNER_TEMP/$PACKAGE_TARBALL" "$RUNNER_TEMP/packed-install.json"
       - name: Preserve smoke result
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: packed-install-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/packed-install.json
