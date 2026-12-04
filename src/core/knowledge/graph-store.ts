@@ -20,6 +20,7 @@ import { resolveWithinWorkspace } from '../../utils/fs-guard.js';
 import { traceVerifiedGraph, type TraceOptions, type TraceResult } from './trace.js';
 import { readGitCommit } from '../../utils/git-head.js';
 import { infraKind, INFRA_PARSER_VERSION } from '../parser/infra-parser.js';
+import { dedupeLinkedFacts, linkedFactKey, type LinkedReader } from './link-scope.js';
 
 export const LINK_TYPES = [
   'imports',
@@ -88,6 +89,8 @@ export interface LinkInput extends KnowledgeMetadata {
 export interface FactAccess {
   projectIds?: string[];
   groupId?: string;
+  /** Link groups among `projectIds`: `forget` removes equal project facts held by linked clones. */
+  linkGroups?: string[][];
 }
 export interface FactInput extends KnowledgeMetadata {
   identityKey?: string;
@@ -306,11 +309,90 @@ export class GraphStore {
       return changed;
     })();
   }
+  /**
+   * A project-scope `user` fact with evidence, owned by a project the reader did not select
+   * (a linked clone). Its evidence is verified against the reading clone, never the writer's.
+   */
+  private crossClone(
+    record: VerifiedLink | VerifiedFact,
+    linked: LinkedReader | undefined
+  ): record is VerifiedFact {
+    return (
+      !!linked &&
+      'provenance' in record &&
+      record.provenance === 'user' &&
+      record.scope === 'project' &&
+      record.evidence.length > 0 &&
+      !linked.own.includes(record.scopeId)
+    );
+  }
+  /**
+   * Portable evidence check (RFC 0001): verify in the reader's selected view when the evidence
+   * lives there; otherwise re-resolve the evidence path relative to the origin view root inside
+   * the reader's anchor view and compare file and chunk hashes. Never mutates stored status.
+   */
+  portableEvidenceValid(
+    evidence: Evidence[],
+    anchorViewId: string | undefined,
+    readerViewIds: string[]
+  ): boolean {
+    for (const item of evidence) {
+      if (readerViewIds.includes(item.viewId)) {
+        if (this.evidenceStatus([item]) !== 'valid') return false;
+        continue;
+      }
+      if (!anchorViewId) return false;
+      try {
+        const origin = this.options.resolve(item.viewId).source;
+        const relativeTo = (root: string) => path.relative(root, item.file);
+        let rel = relativeTo(origin.rootPath);
+        if (rel.startsWith('..') || path.isAbsolute(rel))
+          rel = relativeTo(fs.realpathSync(origin.rootPath));
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+        const { source, db } = this.options.resolve(anchorViewId);
+        if (
+          source.active === false ||
+          source.state !== 'ready' ||
+          !fs.existsSync(source.rootPath) ||
+          db.prepare("SELECT 1 FROM repository_metadata WHERE key='needs_reindex'").get()
+        )
+          return false;
+        const file = resolveWithinWorkspace(source.rootPath, rel);
+        if (!file || this.fileHash(file) !== item.fileHash) return false;
+        const normalized = rel.split(path.sep).join('/');
+        if (
+          !db
+            .prepare('SELECT 1 FROM chunks WHERE hash=? AND source_file IN (?,?,?) LIMIT 1')
+            .get(item.chunkHash, file, rel, normalized)
+        )
+          return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+  /** Reader-relative visibility of a fact owned by another linked clone. */
+  crossCloneVisible(
+    fact: VerifiedFact,
+    reader: { linked: LinkedReader; viewIds: string[] },
+    includeStale = false
+  ): boolean {
+    if (!knowledgeIsVisible(fact, this.taskId)) return false;
+    if (fact.status === 'stale') return includeStale;
+    return (
+      includeStale ||
+      this.portableEvidenceValid(fact.evidence, reader.linked.anchors[fact.scopeId], reader.viewIds)
+    );
+  }
   private visible(
     table: 'verified_links' | 'verified_facts',
     record: VerifiedLink | VerifiedFact,
-    includeStale = false
+    includeStale = false,
+    reader?: { linked: LinkedReader; viewIds: string[] }
   ): boolean {
+    if (reader && this.crossClone(record, reader.linked))
+      return this.crossCloneVisible(record, reader, includeStale);
     if (!knowledgeIsVisible(record, this.taskId)) return false;
     if (record.status === 'stale') return includeStale;
     const status = this.evidenceStatus(record.evidence, (reason) =>
@@ -727,10 +809,15 @@ export class GraphStore {
       groupId?: string;
       limit?: number;
       includeStale?: boolean;
+      /** Link-group expansion; `projectIds` must already include the linked clones. */
+      linked?: LinkedReader;
+      /** Show cross-clone facts failing the portable check; defaults to `includeStale`. */
+      linkedIncludeStale?: boolean;
     }
   ): VerifiedFact[] {
+    const reader = options.linked && { linked: options.linked, viewIds: options.viewIds };
     const terms = prompt.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? [];
-    return this.records<VerifiedFact>('verified_facts')
+    const candidates = this.records<VerifiedFact>('verified_facts')
       .filter((fact) => {
         if (
           (fact.provenance === 'code' || fact.scope === 'view') &&
@@ -743,7 +830,26 @@ export class GraphStore {
             ? options.projectIds?.includes(fact.scopeId)
             : options.groupId === fact.scopeId;
       })
-      .filter((fact) => this.visible('verified_facts', fact, options.includeStale))
+      .filter((fact) =>
+        this.visible(
+          'verified_facts',
+          fact,
+          this.crossClone(fact, options.linked)
+            ? (options.linkedIncludeStale ?? options.includeStale)
+            : options.includeStale,
+          reader
+        )
+      );
+    return dedupeLinkedFacts(
+      candidates,
+      (item) => ({
+        key: linkedFactKey(item),
+        scopeId: item.scopeId,
+        updatedAt: item.updatedAt,
+        eligible: item.provenance === 'user' && item.scope === 'project'
+      }),
+      options.linked
+    )
       .map((fact) => ({
         fact,
         score: terms.reduce(
@@ -782,7 +888,29 @@ export class GraphStore {
     } else if (fact.viewIds.some((view) => !permittedViewIds.includes(view)))
       throw new Error('Fact belongs to views outside the selected scope.');
     recordKnowledgeOperation('forget', id, context, this.options.home);
-    return this.remove('verified_facts', id);
+    const removed = this.remove('verified_facts', id);
+    // Linked clones are one logical project: also drop the equal copies they hold, so a
+    // forgotten decision does not resurface from a sibling clone through read-time dedupe.
+    const group =
+      fact.provenance === 'user' && fact.scope === 'project'
+        ? access.linkGroups?.find((g) => g.includes(fact.scopeId))
+        : undefined;
+    if (group) {
+      const key = linkedFactKey(fact);
+      for (const other of this.records<VerifiedFact>('verified_facts'))
+        if (
+          other.id !== id &&
+          other.provenance === 'user' &&
+          other.scope === 'project' &&
+          group.includes(other.scopeId) &&
+          (access.projectIds ?? []).includes(other.scopeId) &&
+          linkedFactKey(other) === key
+        ) {
+          recordKnowledgeOperation('forget', other.id, context, this.options.home);
+          this.remove('verified_facts', other.id);
+        }
+    }
+    return removed;
   }
   /** Archive mode applies logical fact scope and checks evidence without updating records. */
   exportKnowledge(
@@ -935,6 +1063,45 @@ export class GraphStore {
         this.restoreImportedIdentity('verified_facts', fact, saved);
       }
     })();
+  }
+  /**
+   * `contextos import --by-identity`: remap only evidence-free project-scope `user` facts onto
+   * the destination project. Evidence-bearing or other records are skipped (portable-evidence
+   * import is a follow-up RFC).
+   */
+  importFactsByIdentity(
+    facts: VerifiedFact[],
+    destination: { projectId: string; viewId: string }
+  ): { imported: number; skipped: number } {
+    let imported = 0;
+    let skipped = 0;
+    this.db.transaction(() => {
+      for (const fact of facts) {
+        if (
+          fact?.provenance !== 'user' ||
+          fact.scope !== 'project' ||
+          (fact.evidence ?? []).length > 0 ||
+          typeof fact.content !== 'string'
+        ) {
+          skipped++;
+          continue;
+        }
+        this.remember(
+          {
+            ...fact,
+            scope: 'project',
+            scopeId: destination.projectId,
+            viewIds: [destination.viewId],
+            evidenceRefs: [],
+            expectedGenerations: {}
+          },
+          [destination.viewId],
+          { projectIds: [destination.projectId] }
+        );
+        imported++;
+      }
+    })();
+    return { imported, skipped };
   }
   invalidateView(viewId: string): number {
     return this.invalidate(

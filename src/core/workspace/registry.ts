@@ -1338,8 +1338,17 @@ export class WorkspaceRegistry {
     }
     return actions;
   }
-  purgeProject(selector: string): CleanupAction {
+  purgeProject(selector: string, options: { force?: boolean } = {}): CleanupAction {
     const project = this.project(selector);
+    if (!options.force) {
+      const blocking = this.evidenceBearingProjectFacts(project.id);
+      if (blocking && this.linkGroupProjectIds(project.id).some((id) => id !== project.id))
+        throw new Error(
+          `Project ${project.name} owns ${blocking} project-scope user decision(s) with source evidence ` +
+            `that cannot move to a linked clone, so purging would delete them. ` +
+            `Re-run with --force to delete them; evidence-free decisions move to a linked clone.`
+        );
+    }
     const action: CleanupAction = {
       kind: 'project',
       id: project.id,
@@ -1457,6 +1466,61 @@ export class WorkspaceRegistry {
       .immediate();
     this.saveDiscovery(action.projectId);
   }
+  /** Project-scope `user` facts with source evidence owned by this project (RFC 0001). */
+  private evidenceBearingProjectFacts(projectId: string): number {
+    const graphPath = path.join(this.home, 'graph.db');
+    if (!fs.existsSync(graphPath)) return 0;
+    const graph = openGraphDatabase(graphPath, true);
+    try {
+      return (
+        graph
+          .prepare(
+            "SELECT COUNT(*) AS n FROM verified_facts WHERE json_extract(payload,'$.scope')='project' AND json_extract(payload,'$.scopeId')=? AND json_extract(payload,'$.provenance')='user' AND json_array_length(COALESCE(json_extract(payload,'$.evidence'),'[]'))>0"
+          )
+          .get(projectId) as { n: number }
+      ).n;
+    } finally {
+      graph.close();
+    }
+  }
+  /** A surviving link-group member (and one of its views) that can inherit project knowledge. */
+  private rehomeTarget(projectId: string): { projectId: string; viewId: string } | undefined {
+    for (const id of this.linkGroupProjectIds(projectId)) {
+      if (id === projectId) continue;
+      const views = this.views(id).filter((v) => v.state !== 'deleting' && v.state !== 'removed');
+      const view = views.find((v) => v.active) ?? views[0];
+      if (view) return { projectId: id, viewId: view.repoId };
+    }
+    return undefined;
+  }
+  /**
+   * Move evidence-free project-scope `user` facts of a purged project onto a surviving linked
+   * clone, updating scope, anchor view and the stored identity. Equal facts already held by
+   * the survivor win; evidence-bearing facts are never moved.
+   */
+  private rehomeProjectFacts(graph: Database.Database, projectId: string): number {
+    const target = this.rehomeTarget(projectId);
+    if (!target) return 0;
+    let moved = 0;
+    for (const row of graph
+      .prepare(
+        "SELECT id,identity,payload FROM verified_facts WHERE json_extract(payload,'$.scope')='project' AND json_extract(payload,'$.scopeId')=? AND json_extract(payload,'$.provenance')='user' AND json_array_length(COALESCE(json_extract(payload,'$.evidence'),'[]'))=0"
+      )
+      .all(projectId) as { id: string; identity: string; payload: string }[]) {
+      const identity = JSON.parse(row.identity) as unknown[];
+      identity[1] = target.projectId;
+      const next = JSON.stringify(identity);
+      if (graph.prepare('SELECT 1 FROM verified_facts WHERE identity=?').get(next)) continue;
+      const payload = JSON.parse(row.payload) as Record<string, unknown>;
+      payload.scopeId = target.projectId;
+      payload.viewIds = [target.viewId];
+      graph
+        .prepare('UPDATE verified_facts SET identity=?, payload=? WHERE id=?')
+        .run(next, JSON.stringify(payload), row.id);
+      moved++;
+    }
+    return moved;
+  }
   private deleteGraphViews(ids: string[], projectId?: string): void {
     // Graph implementation may add tables independently. Delete only recognized view ownership columns.
     const graphPath = path.join(this.home, 'graph.db');
@@ -1468,6 +1532,8 @@ export class WorkspaceRegistry {
           .all() as { name: string }[];
         graph.transaction(() => {
           let removed = 0;
+          if (projectId && tables.some((table) => table.name === 'verified_facts'))
+            removed += this.rehomeProjectFacts(graph, projectId);
           if (projectId && tables.some((table) => table.name === 'verified_facts'))
             removed += graph
               .prepare(

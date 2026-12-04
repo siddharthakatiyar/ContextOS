@@ -6,6 +6,7 @@ import { entityRef, parseRef } from '../workspace/identity.js';
 import { estimateTokens } from '../../utils/tokens.js';
 import type { RetrievalResult, ScoredChunk } from './types.js';
 import { ChunksRepo } from '../storage/chunks-repo.js';
+import { buildLinkScope } from '../knowledge/link-scope.js';
 
 const STOP = new Set(
   'a an and are as at be by do does for from how in is it of on or repo repos repository repositories should the to use uses what when where which who with all'.split(
@@ -114,12 +115,21 @@ export function rankSavedKnowledge(
       }
     });
   };
+  const linked = buildLinkScope(
+    sources,
+    (projectId) => runtime.registry.linkGroupProjectIds(projectId),
+    scope.activeRepoId
+  );
   const facts = graph.searchFacts(prompt, {
     viewIds,
-    projectIds: [...new Set(sources.map((s) => s.projectId))],
+    projectIds: linked.projectIds,
     groupId: scope.groupId ?? scope.workspaceId,
     includeStale: true,
-    limit: Number.MAX_SAFE_INTEGER
+    // Stale own-clone facts are counted and hidden below; cross-clone facts that fail the
+    // reader's portable check must never be surfaced unless the caller asked for stale.
+    linkedIncludeStale: Boolean(options.includeStale),
+    limit: Number.MAX_SAFE_INTEGER,
+    linked
   });
   // Role text need not repeat its repository name. Keep per-repository anchors
   // discoverable by ownership on broad questions without widening the scope.
@@ -144,7 +154,7 @@ export function rankSavedKnowledge(
     if (!options.includeProposed && fact.status === 'proposed') continue;
     const source =
       fact.scope === 'project' && fact.provenance === 'user'
-        ? sources.find((s) => s.projectId === fact.scopeId)
+        ? sources.find((s) => s.repoId === linked.anchors[fact.scopeId])
         : fact.scope === 'group' && fact.provenance === 'user'
           ? (sources.find((s) => s.repoId === scope.activeRepoId) ?? sources[0])
           : sources.find((s) => s.repoId === fact.viewIds[0]);
