@@ -23,6 +23,23 @@
       },
       "additionalProperties": false
     },
+    "identity": {
+      "type": "object",
+      "description": "Experimental project identity settings (RFC 0001). identity.autoLink is honored only in ~/.contextos/config.json; identity.remote only in ~/.contextos/config.json or ~/.contextos/projects/<project-id>/config.json. Both are ignored, with a warning, in a repository's .contextos/config.json.",
+      "properties": {
+        "autoLink": {
+          "type": "boolean",
+          "default": false,
+          "description": "Link newly registered clones that share a remote or override identity with an existing project. Global config only."
+        },
+        "remote": {
+          "type": "string",
+          "default": "origin",
+          "description": "Git remote whose URL provides the project's remote identity. If it does not exist and the repository has exactly one remote, that remote is used."
+        }
+      },
+      "additionalProperties": false
+    },
     "indexing": {
       "type": "object",
       "properties": { "infra": { "type": "boolean", "default": true } },

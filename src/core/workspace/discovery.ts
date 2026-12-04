@@ -2,6 +2,7 @@ import { execFileSync, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
+import { chooseIdentityRemote, remoteKeyFromUrl } from './project-identity.js';
 
 export interface DiscoveredWorktree {
   rootPath: string;
@@ -202,4 +203,32 @@ export async function localBranchesAsync(root: string): Promise<Set<string>> {
       .split('\n')
       .filter(Boolean)
   );
+}
+
+/** The remote that identifies a project: its name and normalized `remote:v1:` key (`null` when the URL yields none). */
+export interface DiscoveredRemote {
+  name: string;
+  key: string | null;
+}
+// Never run the repository's configured fsmonitor while asking about remotes (RFC 0001).
+const NO_FSMONITOR = ['-c', 'core.fsmonitor=false'];
+const remoteNameArgs = [...NO_FSMONITOR, 'remote'];
+const remoteUrlArgs = (name: string): string[] => [...NO_FSMONITOR, 'remote', 'get-url', name];
+function remoteNames(output: string): string[] {
+  return output.split('\n').filter(Boolean);
+}
+/**
+ * Read the identity remote of a checkout. The raw URL (which may embed credentials) is normalized
+ * immediately and never leaves this function. Returns `null` when no remote qualifies.
+ */
+export function gitIdentityRemote(root: string, configured = 'origin'): DiscoveredRemote | null {
+  const name = chooseIdentityRemote(remoteNames(git(root, remoteNameArgs)), configured);
+  return name ? { name, key: remoteKeyFromUrl(git(root, remoteUrlArgs(name))) } : null;
+}
+export async function gitIdentityRemoteAsync(
+  root: string,
+  configured = 'origin'
+): Promise<DiscoveredRemote | null> {
+  const name = chooseIdentityRemote(remoteNames(await gitAsync(root, remoteNameArgs)), configured);
+  return name ? { name, key: remoteKeyFromUrl(await gitAsync(root, remoteUrlArgs(name))) } : null;
 }

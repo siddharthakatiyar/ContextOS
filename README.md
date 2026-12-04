@@ -262,6 +262,22 @@ The registry tracks groups, projects, worktrees, and branch views. Each view has
 
 Removing a project from a group keeps its indexes and knowledge. `contextos clean --dry-run` previews views left behind by removed worktrees or deleted branches. `contextos project remove <project> --purge` explicitly deletes the project's stored indexes and knowledge while leaving source files untouched.
 
+### Project identity and linked clones (experimental)
+
+Each project has a canonical identity: an explicit override (`override:v1:<value>`), else the normalized URL of its Git remote (`remote:v1:<host>/<path>`), else its local path hash (`local:v1:<sha256>`). Credentials, query strings and default ports are stripped from remote URLs before anything is stored; identity is computed from local Git metadata only. A fresh clone of a repository you already indexed therefore has the same canonical identity as the original, but nothing is shared until you link them:
+
+```bash
+contextos project identity [project]            # Show canonical identity, link group and hints
+contextos project identity set <project> <value> # Override identity (stored only in registry.db)
+contextos project identity unset <project>
+contextos project link <project> <other>        # Link clones that share a remote or override identity
+contextos project unlink <project>
+contextos init --link                           # Link a new clone on registration
+contextos project add <path> --link
+```
+
+A second clone whose directory name collides with an existing project of the same identity is registered as `<name>-2` (then `-3`, …) and a link hint is printed; an explicit `--name` collision or a collision with an unrelated project is still an error. `identity.autoLink` (global config only, default `false`) links matching clones automatically; `identity.remote` (global or per-project config, default `origin`) selects the remote. Both are ignored, with a warning, in a repository's own `.contextos/config.json`. In this release linking records the relationship (`ctx_scope` reports it per project); sharing project knowledge across linked clones arrives in a follow-up.
+
 See [the testing guide](MULTI_REPOSITORY_TESTING.md) for group, worktree, knowledge, and migration checks, including the recorded validation limits.
 
 ## The Problem: Traditional vs. ContextOS
@@ -535,6 +551,8 @@ Array keys in config use a `!` **suffix** to override (replace rather than merge
 | `diversityDecay`         | `0.7`                                               | Penalty for many chunks from one file                                                |
 | `diversityPenaltyStart`  | `3`                                                 | Start applying diversity decay after N chunks/file                                   |
 | `embeddingsEnabled`      | `true`                                              | Index-time local embeddings (`CONTEXTOS_EMBEDDINGS=0` to disable)                    |
+| `identity.autoLink`      | `false`                                             | Experimental. Global config only: auto-link clones that share a remote/override identity |
+| `identity.remote`        | `"origin"`                                          | Experimental. Global or per-project config only: remote that provides the identity   |
 | `execAllowRepoScripts`   | `false`                                             | Permit `ctx_execute` to run repository scripts; enable only for trusted repositories |
 
 ### Pipeline Configurations
@@ -577,6 +595,8 @@ contextos project list         # `contextos repo` remains an alias
 contextos worktree list --project backend
 contextos clean --dry-run      # Review removed-worktree and deleted-branch views
 contextos project remove backend --purge # Remove stored data, keeping source files
+contextos project identity     # Show the project's canonical identity (experimental)
+contextos project link api-clone api   # Link clones of one repository (experimental)
 contextos reindex              # Rebuild the selected index; retain memories/history
 contextos reindex --embeddings # Backfill vectors without wiping the DB
 contextos serve --group payments --project backend # MCP stdio server, run by the client

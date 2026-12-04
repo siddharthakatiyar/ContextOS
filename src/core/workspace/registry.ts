@@ -14,11 +14,22 @@ import {
   gitCommonDirectoryAsync,
   localBranchesAsync,
   gitCommonDirectory,
+  gitIdentityRemote,
+  gitIdentityRemoteAsync,
   sameDirectory,
   localBranches,
   type DiscoveredProject,
+  type DiscoveredRemote,
   type DiscoveredWorktree
 } from './discovery.js';
+import {
+  IDENTITY_KIND_ORDER,
+  differsOnlyByPathCase,
+  localIdentityKey,
+  overrideKeyFromValue,
+  readIdentityConfig,
+  type IdentityKind
+} from './project-identity.js';
 import { projectStateDirectory, viewDatabasePath, viewStateDirectory } from './storage-paths.js';
 import {
   assertNoSymlinkInPath,
@@ -57,6 +68,24 @@ export interface Project {
   name: string;
   rootPath: string;
   commonDir: string | null;
+}
+export interface LinkedProject {
+  projectId: string;
+  name: string;
+}
+/** A project's identity keys and link-group membership (RFC 0001). */
+export interface ProjectIdentity {
+  projectId: string;
+  /** First present of override, remote, local. */
+  canonical: string;
+  kind: IdentityKind;
+  keys: { override?: string; remote?: string; local: string };
+  /** Remote name (or `user`) that produced the stored key of each kind, when known. */
+  sources: Partial<Record<IdentityKind, string>>;
+  /** Link group label stored at link time; `null` when the project is not linked. */
+  linkGroup: string | null;
+  /** Other members of the link group, empty when unlinked. */
+  linkedProjects: LinkedProject[];
 }
 export interface Worktree {
   id: string;
@@ -152,16 +181,20 @@ function alive(pid: number): boolean {
     return (error as NodeJS.ErrnoException).code !== 'ESRCH';
   }
 }
-type GitOperation = { kind: 'discover' | 'common' | 'branches'; root: string };
-type GitResult = DiscoveredProject | string | Set<string>;
+type GitOperation =
+  | { kind: 'discover' | 'common' | 'branches'; root: string }
+  | { kind: 'remote'; root: string; remote: string };
+type GitResult = DiscoveredProject | DiscoveredRemote | string | Set<string> | null;
 function gitOperation(operation: GitOperation): GitResult {
   if (operation.kind === 'discover') return discoverProject(operation.root);
   if (operation.kind === 'common') return gitCommonDirectory(operation.root);
+  if (operation.kind === 'remote') return gitIdentityRemote(operation.root, operation.remote);
   return localBranches(operation.root);
 }
 async function gitOperationAsync(operation: GitOperation): Promise<GitResult> {
   if (operation.kind === 'discover') return discoverProjectAsync(operation.root);
   if (operation.kind === 'common') return gitCommonDirectoryAsync(operation.root);
+  if (operation.kind === 'remote') return gitIdentityRemoteAsync(operation.root, operation.remote);
   return localBranchesAsync(operation.root);
 }
 function runGit<T>(job: Generator<GitOperation, T, GitResult>): T {
@@ -197,6 +230,8 @@ export class WorkspaceRegistry {
   deferReconciliation = false;
   private ownedWorkspaceTokens = new Set<string>();
   readonly home: string;
+  private readonly readonlyRegistry: boolean;
+  private identityTablesKnown = false;
   private discoveryAttempts = new Map<string, { fingerprint: string; at: number }>();
   private savedDiscovery(id: string): string | undefined {
     return (
@@ -214,6 +249,7 @@ export class WorkspaceRegistry {
   }
   constructor(home = getContextOSHome(), options: { readonly?: boolean } = {}) {
     this.home = home;
+    this.readonlyRegistry = Boolean(options.readonly);
     if (options.readonly) {
       this.db = new Database(assertNoSymlinkInPath(path.join(home, 'registry.db')), {
         readonly: true,
@@ -290,6 +326,7 @@ export class WorkspaceRegistry {
     this.db.pragma('foreign_keys = ON');
     this.ensureWorkspace('default');
     try {
+      this.migrateIdentities(file);
       this.migrateRegistry();
       this.importLegacy();
       this.recoverPendingDeletions();
@@ -519,7 +556,16 @@ export class WorkspaceRegistry {
         legacy.close();
       }
     }
-    const sources = this.upsertDiscovery(discovery, opts.name, preferred);
+    let remote: { key: string; source: string } | null = null;
+    if (discovery.commonDir) {
+      try {
+        const found = gitIdentityRemote(discovery.rootPath, readIdentityConfig(this.home).remote);
+        if (found?.key) remote = { key: found.key, source: found.name };
+      } catch {
+        /* No usable remote: the project keeps its local identity. */
+      }
+    }
+    const sources = this.upsertDiscovery(discovery, opts.name, preferred, remote);
     this.db
       .prepare('INSERT OR IGNORE INTO memberships VALUES (?,?)')
       .run(ws.id, sources[0].projectId);
@@ -531,7 +577,9 @@ export class WorkspaceRegistry {
   private upsertDiscovery(
     discovery: DiscoveredProject,
     name?: string,
-    preferred?: { id: string; root: string; dbPath: string }
+    preferred?: { id: string; root: string; dbPath: string },
+    /** Identity remote observed when a new project is created; existing projects refresh it on reconcile. */
+    remote?: { key: string; source: string } | null
   ): RepositorySource[] {
     if (preferred) preferred = { ...preferred, root: canonical(preferred.root) };
     const key = crypto
@@ -543,18 +591,35 @@ export class WorkspaceRegistry {
         let row = this.db.prepare('SELECT id FROM projects WHERE identity_key=?').get(key) as
           { id: string } | undefined;
         if (!row) {
-          const display = name ?? path.basename(discovery.rootPath);
-          if (
-            !display.trim() ||
-            this.db.prepare('SELECT id FROM projects WHERE name=?').get(display)
-          )
-            throw new Error(
-              `Repository name already exists or is empty: ${display}. Use --name <unique-name>.`
-            );
+          let display = name ?? path.basename(discovery.rootPath);
+          const taken = (candidate: string) =>
+            Boolean(this.db.prepare('SELECT id FROM projects WHERE name=?').get(candidate));
+          if (!display.trim() || taken(display)) {
+            // A second clone of a known repository gets `<name>-<n>` instead of a hard error,
+            // unless the user chose the name explicitly (RFC 0001, name collisions).
+            if (
+              name !== undefined ||
+              !display.trim() ||
+              !remote ||
+              this.canonicalMatches(remote.key).length === 0
+            )
+              throw new Error(
+                `Repository name already exists or is empty: ${display}. Use --name <unique-name>.`
+              );
+            let n = 2;
+            while (taken(`${display}-${n}`)) n++;
+            display = `${display}-${n}`;
+          }
           row = { id: crypto.randomUUID() };
           this.db
             .prepare('INSERT INTO projects VALUES (?,?,?,?,?,?)')
             .run(row.id, display, discovery.rootPath, discovery.commonDir, key, Date.now());
+          this.db
+            .prepare(
+              'INSERT OR IGNORE INTO project_identities (project_id,kind,key,source,observed_at) VALUES (?,?,?,?,?)'
+            )
+            .run(row.id, 'local', localIdentityKey(key), null, Date.now());
+          if (remote) this.recordRemote(row.id, remote);
         }
         if (this.projectHasPendingDeletion(row!.id))
           throw new Error(
@@ -1118,6 +1183,20 @@ export class WorkspaceRegistry {
         ]
       };
       const current = this.upsertDiscovery(discovery);
+      if (project.commonDir) {
+        // Lazily backfill and refresh the `remote` identity row. A failed Git call keeps the
+        // last known row; a successful call without a usable remote removes it. Links stay.
+        try {
+          const found = (yield {
+            kind: 'remote',
+            root,
+            remote: readIdentityConfig(this.home, project.id).remote
+          }) as DiscoveredRemote | null;
+          this.recordRemote(project.id, found?.key ? { key: found.key, source: found.name } : null);
+        } catch {
+          /* Transient Git failure. */
+        }
+      }
       for (const view of current) {
         const lastError = rejectedRoots.get(view.rootPath);
         if (lastError) this.update(view.repoId, { state: 'unavailable', lastError });
@@ -1170,6 +1249,10 @@ export class WorkspaceRegistry {
     if (project.commonDir) {
       inspect(path.join(project.commonDir, 'HEAD'), true);
       inspect(path.join(project.commonDir, 'packed-refs'));
+      // Remote add/set-url/remove changes `<commonDir>/config` (RFC 0001). The configured identity
+      // remote name also decides which remote counts, so it is part of the fingerprint.
+      inspect(path.join(project.commonDir, 'config'), true);
+      pieces.push('identity-remote', readIdentityConfig(this.home, project.id).remote);
       const refs = path.join(project.commonDir, 'refs', 'heads');
       const walk = (directory: string): void => {
         inspect(directory);
@@ -1604,6 +1687,286 @@ export class WorkspaceRegistry {
     this.db
       .prepare("INSERT OR REPLACE INTO registry_metadata VALUES ('groups_migrated','1')")
       .run();
+  }
+  private migrateIdentities(file: string): void {
+    const migrated = this.db
+      .prepare("SELECT value FROM registry_metadata WHERE key='identities_migrated'")
+      .get();
+    if (!migrated && this.db.prepare('SELECT 1 FROM projects LIMIT 1').get())
+      backupBeforeMigration(file);
+    // Additive only, and both tables cascade so 1.3.x `project remove --purge` keeps working.
+    this.db.exec(`CREATE TABLE IF NOT EXISTS project_identities (
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('local','remote','override')),
+      key TEXT NOT NULL,
+      source TEXT,
+      observed_at INTEGER NOT NULL,
+      PRIMARY KEY (project_id, kind));
+      CREATE INDEX IF NOT EXISTS project_identities_key ON project_identities(key);
+      CREATE TABLE IF NOT EXISTS project_links (
+        project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        link_group TEXT NOT NULL,
+        linked_at INTEGER NOT NULL);`);
+    this.identityTablesKnown = true;
+    if (migrated) return;
+    this.db
+      .transaction(() => {
+        this.db
+          .prepare(
+            "INSERT OR IGNORE INTO project_identities (project_id,kind,key,source,observed_at) SELECT id,'local','local:v1:'||identity_key,NULL,? FROM projects"
+          )
+          .run(Date.now());
+        this.db
+          .prepare("INSERT OR REPLACE INTO registry_metadata VALUES ('identities_migrated','1')")
+          .run();
+      })
+      .immediate();
+  }
+  /** Read-only registries may predate the identity tables; they then see local keys only. */
+  private hasIdentityTables(): boolean {
+    if (this.identityTablesKnown) return true;
+    const found = this.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('project_identities','project_links')"
+      )
+      .get() as { n: number };
+    this.identityTablesKnown = found.n === 2;
+    return this.identityTablesKnown;
+  }
+  /** Record (or, with `null`, remove) the `remote` identity row. Never touches `project_links`. */
+  private recordRemote(projectId: string, remote: { key: string; source: string } | null): void {
+    const existing = this.db
+      .prepare("SELECT key,source FROM project_identities WHERE project_id=? AND kind='remote'")
+      .get(projectId) as { key: string; source: string | null } | undefined;
+    const local = this.db.prepare('SELECT identity_key FROM projects WHERE id=?').get(projectId) as
+      { identity_key: string } | undefined;
+    if (local)
+      this.db
+        .prepare(
+          'INSERT OR IGNORE INTO project_identities (project_id,kind,key,source,observed_at) VALUES (?,?,?,?,?)'
+        )
+        .run(projectId, 'local', localIdentityKey(local.identity_key), null, Date.now());
+    if (!remote) {
+      if (!existing) return;
+      this.db
+        .prepare("DELETE FROM project_identities WHERE project_id=? AND kind='remote'")
+        .run(projectId);
+    } else {
+      if (existing?.key === remote.key && existing.source === remote.source) return;
+      this.db
+        .prepare(
+          "INSERT OR REPLACE INTO project_identities (project_id,kind,key,source,observed_at) VALUES (?,'remote',?,?,?)"
+        )
+        .run(projectId, remote.key, remote.source, Date.now());
+    }
+    this.touch();
+  }
+  /** Identity keys, canonical identity and link-group membership of every project. */
+  projectIdentities(): ProjectIdentity[] {
+    const projects = this.db
+      .prepare('SELECT id,name,identity_key FROM projects ORDER BY name')
+      .all() as { id: string; name: string; identity_key: string }[];
+    const stored = new Map<
+      string,
+      Partial<Record<IdentityKind, { key: string; source: string | null }>>
+    >();
+    const groups = new Map<string, string>();
+    if (this.hasIdentityTables()) {
+      for (const row of this.db
+        .prepare("SELECT project_id,kind,key,source FROM project_identities WHERE kind!='local'")
+        .all() as {
+        project_id: string;
+        kind: IdentityKind;
+        key: string;
+        source: string | null;
+      }[]) {
+        const rows = stored.get(row.project_id) ?? {};
+        rows[row.kind] = { key: row.key, source: row.source };
+        stored.set(row.project_id, rows);
+      }
+      for (const row of this.db
+        .prepare('SELECT project_id,link_group FROM project_links')
+        .all() as {
+        project_id: string;
+        link_group: string;
+      }[])
+        groups.set(row.project_id, row.link_group);
+    }
+    const names = new Map(projects.map((p) => [p.id, p.name]));
+    return projects.map((project) => {
+      const rows = stored.get(project.id) ?? {};
+      const local = localIdentityKey(project.identity_key);
+      const kind = IDENTITY_KIND_ORDER.find((k) => k === 'local' || rows[k]) ?? 'local';
+      const group = groups.get(project.id) ?? null;
+      return {
+        projectId: project.id,
+        canonical: kind === 'local' ? local : rows[kind]!.key,
+        kind,
+        keys: { override: rows.override?.key, remote: rows.remote?.key, local },
+        sources: {
+          ...(rows.override?.source ? { override: rows.override.source } : {}),
+          ...(rows.remote?.source ? { remote: rows.remote.source } : {})
+        },
+        linkGroup: group,
+        linkedProjects: group
+          ? [...groups.entries()]
+              .filter(([id, g]) => g === group && id !== project.id && names.has(id))
+              .map(([id]) => ({ projectId: id, name: names.get(id)! }))
+              .sort((a, b) => a.name.localeCompare(b.name))
+          : []
+      };
+    });
+  }
+  projectIdentity(selector: string): ProjectIdentity {
+    const id = this.project(selector).id;
+    return this.projectIdentities().find((identity) => identity.projectId === id)!;
+  }
+  /** Other projects whose canonical `remote`/`override` identity equals this project's. */
+  matchingProjects(selector: string): Project[] {
+    const identity = this.projectIdentity(selector);
+    if (identity.kind === 'local') return [];
+    const ids = new Set(
+      this.projectIdentities()
+        .filter((o) => o.projectId !== identity.projectId && o.canonical === identity.canonical)
+        .map((o) => o.projectId)
+    );
+    return this.projects().filter((p) => ids.has(p.id));
+  }
+  private canonicalMatches(key: string): string[] {
+    return this.projectIdentities()
+      .filter((p) => p.kind !== 'local' && p.canonical === key)
+      .map((p) => p.projectId);
+  }
+  /**
+   * Project IDs the user has linked to this project, including itself. Knowledge visibility in a
+   * link group (RFC 0001 part 2) hangs off this single seam.
+   */
+  linkGroupProjectIds(selector: string): string[] {
+    const identity = this.projectIdentity(selector);
+    return [identity.projectId, ...identity.linkedProjects.map((p) => p.projectId)];
+  }
+  /** Remote keys of other projects that differ from this one only by ASCII path case. */
+  caseMismatchedRemotes(selector: string): { project: LinkedProject; remote: string }[] {
+    const self = this.projectIdentity(selector);
+    if (!self.keys.remote) return [];
+    return this.projectIdentities()
+      .filter(
+        (o) =>
+          o.projectId !== self.projectId &&
+          o.keys.remote &&
+          differsOnlyByPathCase(o.keys.remote, self.keys.remote!)
+      )
+      .map((o) => ({
+        project: { projectId: o.projectId, name: this.project(o.projectId).name },
+        remote: o.keys.remote!
+      }));
+  }
+  /** Store `override:v1:<value>`; overrides live only in registry.db, never in repository files. */
+  setIdentityOverride(selector: string, value: string): ProjectIdentity {
+    const key = overrideKeyFromValue(value);
+    const project = this.project(selector);
+    this.db
+      .transaction(() => {
+        this.db
+          .prepare(
+            "INSERT OR REPLACE INTO project_identities (project_id,kind,key,source,observed_at) VALUES (?,'override',?,'user',?)"
+          )
+          .run(project.id, key, Date.now());
+        this.touch();
+      })
+      .immediate();
+    return this.projectIdentity(project.id);
+  }
+  unsetIdentityOverride(selector: string): ProjectIdentity {
+    const project = this.project(selector);
+    this.db
+      .transaction(() => {
+        const removed = this.db
+          .prepare("DELETE FROM project_identities WHERE project_id=? AND kind='override'")
+          .run(project.id).changes;
+        if (removed) this.touch();
+      })
+      .immediate();
+    return this.projectIdentity(project.id);
+  }
+  /**
+   * Link two clones that share a `remote` or `override` canonical identity. A project in a link
+   * group other than the shared canonical identity (kept from an earlier URL or override) must be
+   * unlinked first, unless every member of both groups already shares that identity, in which
+   * case the groups merge under it.
+   */
+  linkProjects(selector: string, otherSelector: string): { group: string; changed: boolean } {
+    const a = this.project(selector);
+    const b = this.project(otherSelector);
+    if (a.id === b.id) throw new Error('Cannot link a project to itself.');
+    return this.db
+      .transaction(() => {
+        const identities = new Map(this.projectIdentities().map((i) => [i.projectId, i]));
+        const ia = identities.get(a.id)!;
+        const ib = identities.get(b.id)!;
+        if (ia.kind === 'local' || ib.kind === 'local' || ia.canonical !== ib.canonical)
+          throw new Error(
+            `Cannot link ${a.name} and ${b.name}: they must share the same remote or override identity (${a.name}: ${ia.canonical}; ${b.name}: ${ib.canonical}). Use \`contextos project identity set\` to align them.`
+          );
+        const key = ia.canonical;
+        const foreign = [ia, ib].filter((i) => i.linkGroup !== null && i.linkGroup !== key);
+        if (foreign.length) {
+          const groups = new Set([ia.linkGroup, ib.linkGroup].filter((g): g is string => !!g));
+          const members = [...identities.values()].filter(
+            (i) => i.linkGroup !== null && groups.has(i.linkGroup)
+          );
+          if (members.some((m) => m.canonical !== key))
+            throw new Error(
+              `Cannot link ${a.name} and ${b.name}: ${foreign.map((f) => this.project(f.projectId).name).join(', ')} already belong to link group ${foreign[0].linkGroup}. Run \`contextos project unlink <project>\` first.`
+            );
+          for (const member of members)
+            this.db
+              .prepare('UPDATE project_links SET link_group=? WHERE project_id=?')
+              .run(key, member.projectId);
+        }
+        let changed = foreign.length > 0;
+        for (const id of [a.id, b.id]) {
+          const result = this.db
+            .prepare(
+              'INSERT INTO project_links (project_id,link_group,linked_at) VALUES (?,?,?) ON CONFLICT(project_id) DO UPDATE SET link_group=excluded.link_group WHERE link_group!=excluded.link_group'
+            )
+            .run(id, key, Date.now());
+          changed ||= result.changes > 0;
+        }
+        if (changed) this.touch();
+        return { group: key, changed };
+      })
+      .immediate();
+  }
+  /** Link a project to every other project sharing its canonical identity (`--link`, autoLink). */
+  linkMatchingProjects(selector: string): {
+    linked: Project[];
+    skipped: { project: Project; reason: string }[];
+  } {
+    const project = this.project(selector);
+    const linked: Project[] = [];
+    const skipped: { project: Project; reason: string }[] = [];
+    for (const other of this.matchingProjects(project.id))
+      try {
+        this.linkProjects(project.id, other.id);
+        linked.push(other);
+      } catch (error) {
+        skipped.push({ project: other, reason: (error as Error).message });
+      }
+    return { linked, skipped };
+  }
+  /** Remove a project from its link group. Other members, and all knowledge, are unaffected. */
+  unlinkProject(selector: string): boolean {
+    const project = this.project(selector);
+    return this.db
+      .transaction(() => {
+        const removed = this.db
+          .prepare('DELETE FROM project_links WHERE project_id=?')
+          .run(project.id).changes;
+        if (removed) this.touch();
+        return removed > 0;
+      })
+      .immediate();
   }
   private importLegacy(): void {
     if (this.db.prepare("SELECT value FROM registry_metadata WHERE key='legacy_imported'").get())

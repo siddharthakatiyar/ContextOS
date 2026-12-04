@@ -10,6 +10,13 @@ import { getErrorMessage } from '../../utils/errors.js';
 import type { WorkspaceKnowledgeContext } from '../tools/knowledge.js';
 export default function register(c: WorkspaceKnowledgeContext): void {
   const { server, context, selectors, verbose, compactScope, scopeFor, result } = c;
+  const identityOf = (projectId: string) => {
+    try {
+      return context.identity?.(projectId);
+    } catch {
+      return undefined;
+    }
+  };
   server.tool(
     'ctx_scope',
     'Discover the current group/project/worktree/branch views and their qualified IDs and indexing generations. Use generations for verified knowledge writes.',
@@ -46,6 +53,7 @@ export default function register(c: WorkspaceKnowledgeContext): void {
             branch: source.branch,
             state: source.state,
             generation: source.generation,
+            ...(identityOf(projectId) ? { identity: identityOf(projectId) } : {}),
             ...(args.include_worktrees
               ? { views: compactScope({ ...scope, sources: candidates }).views }
               : {})

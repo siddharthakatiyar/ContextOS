@@ -10,6 +10,7 @@ import { generateCursorConfig } from '../../mcp/cursor/config-generator.js';
 import { mergeContextosMcpConfig, validateJsonConfigs } from '../utils/mcp-config.js';
 import { AGENT_BLOCK_START, installAgentInstructions } from '../utils/agent-instructions.js';
 import { loadConfig } from '../../config/index.js';
+import { applyIdentityPolicy } from '../utils/identity-policy.js';
 import { projectGitFiles } from '../utils/project-git-files.js';
 import {
   installProjectAgentConfigs,
@@ -67,6 +68,7 @@ export async function initializeProject(
     integrations?: boolean;
     json?: boolean;
     explicitPath?: boolean;
+    link?: boolean;
   } = {}
 ): Promise<void> {
   const registry = new WorkspaceRegistry();
@@ -94,6 +96,11 @@ export async function initializeProject(
       workspace: options.group ?? options.workspace ?? 'default'
     });
     const views = registry.listAll().filter((view) => view.projectId === source.projectId);
+    const identity = applyIdentityPolicy(
+      registry,
+      { projectId: source.projectId, name: source.name },
+      options
+    );
     const integrationWarnings = refreshProjectSetup(
       cwd,
       { ...options, group: options.group ?? options.workspace },
@@ -116,6 +123,13 @@ export async function initializeProject(
       console.log(
         `Registered ${source.name} in ${options.group ?? options.workspace ?? 'default'} (${views.length} checkout${views.length === 1 ? '' : 's'}).`
       );
+    if (!options.json) {
+      if (options.name === undefined && source.name !== path.basename(cwd))
+        console.log(
+          `A project named ${path.basename(cwd)} already exists; registered this clone as ${source.name}.`
+        );
+      for (const message of identity.messages) console.log(message);
+    }
     if (options.index !== false) {
       await Promise.all(
         views.map(async (view) => {
@@ -135,7 +149,7 @@ export async function initializeProject(
     if (options.json) {
       const current = registry.listAll().find((view) => view.viewId === source.viewId) ?? source;
       process.stdout.write(
-        `${JSON.stringify({ status: 'registered', projectId: current.projectId, worktreeId: current.worktreeId, viewId: current.viewId, rootPath: current.rootPath, dbPath: current.dbPath, state: current.state, generation: current.generation, integrationWarnings, restart: 'Restart the coding agent or reconnect its MCP server to load project configuration.' })}\n`
+        `${JSON.stringify({ status: 'registered', projectId: current.projectId, worktreeId: current.worktreeId, viewId: current.viewId, rootPath: current.rootPath, identity: { canonical: identity.canonical, kind: identity.kind, linkGroup: identity.linkGroup }, dbPath: current.dbPath, state: current.state, generation: current.generation, integrationWarnings, restart: 'Restart the coding agent or reconnect its MCP server to load project configuration.' })}\n`
       );
     }
   } finally {
@@ -154,6 +168,10 @@ export const initCommand = new Command('init')
   .argument('[path]', 'Project or worktree path')
   .option('--name <name>', 'Unique project name')
   .option('--group <name>', 'Add this project to a group', 'default')
+  .option(
+    '--link',
+    'Link this project with other registered clones that share its remote or override identity (experimental)'
+  )
   .option('--no-index', 'Register without indexing')
   .option('--no-integrations', 'Register without writing project instructions or client config')
   .option('--json', 'Output a structured result')
@@ -166,6 +184,7 @@ export const initCommand = new Command('init')
         index: boolean;
         integrations: boolean;
         json?: boolean;
+        link?: boolean;
       }
     ) =>
       initializeProject(path.resolve(input ?? '.'), {
