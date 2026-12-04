@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { printTable } from '../utils/table.js';
 import { deleteByTask, listTasks, reviewScope } from '../../core/knowledge/review.js';
+import { promoteOnMerge } from '../../core/knowledge/promote-on-merge.js';
 export const taskCommand = new Command('task').description(
   'Inspect task writes and roll them back'
 );
@@ -74,6 +75,37 @@ scope(
             `,"error":${JSON.stringify(error instanceof Error ? error.message : String(error))}}`
           );
         throw error;
+      }
+    })
+);
+scope(
+  taskCommand
+    .command('promote <taskId>')
+    .description(
+      'Experimental: re-verify a task’s proposed knowledge against its merge commit and promote what still holds to project scope'
+    )
+    .requiredOption(
+      '--merge-commit <rev>',
+      'Commit that merged the task (a registered view must be at it)'
+    )
+    .option('--dry-run', 'Verify and report without writing')
+    .option('--yes', 'Apply the promotion (without it the command only previews)')
+).action(
+  (
+    id: string,
+    o: { scope?: string; mergeCommit: string; dryRun?: boolean; yes?: boolean; json?: boolean }
+  ) =>
+    run(() => {
+      const apply = Boolean(o.yes) && !o.dryRun;
+      const base = { taskId: id, mergeCommit: o.mergeCommit, scope: reviewScope(o.scope) };
+      const preview = promoteOnMerge({ ...base, dryRun: true });
+      const report = apply
+        ? promoteOnMerge({ ...base, expectedIds: preview.promoted.map((p) => p.id) })
+        : preview;
+      if (o.json) console.log(JSON.stringify(report, null, 2));
+      else {
+        console.log(JSON.stringify(report, null, 2));
+        if (!apply) console.log('dry run — re-run with --yes to promote');
       }
     })
 );
