@@ -113,6 +113,13 @@ export interface RetrievalScope {
   activeRepoId?: string;
   sources: RepositorySource[];
 }
+export interface GroupAssignmentPlan {
+  group: { name: string; id: string | null; exists: boolean };
+  add: { projectId: string; name: string; alreadyMember: boolean }[];
+  remove: { projectId: string; name: string }[];
+  /** Sorted current member project IDs; changes between preview and confirm invalidate the token. */
+  memberProjectIds: string[];
+}
 interface PendingDeletion {
   action: CleanupAction;
   views: { id: string; projectId: string; dbPath: string }[];
@@ -566,9 +573,7 @@ export class WorkspaceRegistry {
       }
     }
     const sources = this.upsertDiscovery(discovery, opts.name, preferred, remote);
-    this.db
-      .prepare('INSERT OR IGNORE INTO memberships VALUES (?,?)')
-      .run(ws.id, sources[0].projectId);
+    this.insertMembership(ws.id, sources[0].projectId);
     this.touch();
     for (const source of sources)
       if (source.state === 'registering') this.finishRegistration(source);
@@ -900,6 +905,81 @@ export class WorkspaceRegistry {
           `Stop the existing ContextOS daemon (PID ${pid}) before migrating ${dbPath}.`
         );
     }
+  }
+  private insertMembership(workspaceId: string, projectId: string): boolean {
+    return (
+      this.db.prepare('INSERT OR IGNORE INTO memberships VALUES (?,?)').run(workspaceId, projectId)
+        .changes > 0
+    );
+  }
+  /**
+   * Read-only validation of a group membership change: every selector must name an already
+   * registered project, removals must be current members and one project cannot be both added and
+   * removed. The group need not exist yet (it is then created on apply).
+   */
+  planGroupAssignment(
+    group: string,
+    add: string[] = [],
+    remove: string[] = []
+  ): GroupAssignmentPlan {
+    const existing = this.workspaces().find((w) => w.name === group || w.id === group);
+    if (!existing && (!group.trim() || /[/\\]/.test(group)))
+      throw new Error('Group name must be a nonempty label.');
+    const members = new Set<string>(
+      existing
+        ? (
+            this.db
+              .prepare('SELECT project_id FROM memberships WHERE workspace_id=?')
+              .all(existing.id) as { project_id: string }[]
+          ).map((r) => r.project_id)
+        : []
+    );
+    const resolve = (selector: string) => {
+      const project = this.project(selector);
+      return { projectId: project.id, name: project.name };
+    };
+    const dedupe = <T extends { projectId: string }>(items: T[]) => [
+      ...new Map(items.map((item) => [item.projectId, item])).values()
+    ];
+    const adds = dedupe(add.map(resolve)).map((p) => ({
+      ...p,
+      alreadyMember: members.has(p.projectId)
+    }));
+    const removes = dedupe(remove.map(resolve));
+    for (const p of removes)
+      if (!members.has(p.projectId))
+        throw new Error(`${p.name} is not a member of workspace/group ${group}`);
+    const conflict = adds.find((a) => removes.some((r) => r.projectId === a.projectId));
+    if (conflict) throw new Error(`${conflict.name} cannot be added and removed in the same call.`);
+    return {
+      group: { name: existing?.name ?? group, id: existing?.id ?? null, exists: Boolean(existing) },
+      add: adds.sort(
+        (a, b) => a.name.localeCompare(b.name) || a.projectId.localeCompare(b.projectId)
+      ),
+      remove: removes.sort(
+        (a, b) => a.name.localeCompare(b.name) || a.projectId.localeCompare(b.projectId)
+      ),
+      memberProjectIds: [...members].sort()
+    };
+  }
+  /** Re-validate and apply a group membership change atomically. Returns what actually changed. */
+  applyGroupAssignment(group: string, add: string[] = [], remove: string[] = []) {
+    return this.db.transaction(() => {
+      const plan = this.planGroupAssignment(group, add, remove);
+      const workspace = this.ensureWorkspace(plan.group.name);
+      const added: string[] = [];
+      const removed: string[] = [];
+      for (const p of plan.add)
+        if (this.insertMembership(workspace.id, p.projectId)) added.push(p.name);
+      for (const p of plan.remove) {
+        this.db
+          .prepare('DELETE FROM memberships WHERE workspace_id=? AND project_id=?')
+          .run(workspace.id, p.projectId);
+        removed.push(p.name);
+      }
+      if (added.length || removed.length) this.touch();
+      return { group: workspace.name, created: !plan.group.exists, added, removed };
+    })();
   }
   remove(selector: string, workspace = 'default'): void {
     const project = this.project(selector);

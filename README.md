@@ -110,6 +110,7 @@ After `contextos init`, agents use the `ctx_maintain` MCP tool for routine maint
 | `task_rollback`          | destructive | Remove a task’s saved knowledge while preserving user decisions.           |
 | `verify`                 | read        | Check saved knowledge against current evidence.                            |
 | `verify_apply`           | destructive | Persist evidence verification changes.                                     |
+| `group_assign`           | destructive | Experimental: create a group, add or remove registered projects.           |
 | `doctor`                 | read        | Inspect ContextOS health and get repair guidance.                          |
 | `backup_create`          | write       | Create a backup under the state directory’s `backups/`.                    |
 | `backup_list`            | read        | List available ContextOS backups.                                          |

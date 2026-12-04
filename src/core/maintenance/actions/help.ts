@@ -14,7 +14,9 @@ const help: MaintenanceAction = {
         usage:
           action.name === 'task_rollback'
             ? 'ctx_maintain(action="task_rollback", args={"task_id":"..."})'
-            : `ctx_maintain(action="${action.name}")`,
+            : action.name === 'group_assign'
+              ? 'ctx_maintain(action="group_assign", args={"group":"...","add":["project"],"remove":["project"]})'
+              : `ctx_maintain(action="${action.name}")`,
         summary: action.summary
       }))
     };
