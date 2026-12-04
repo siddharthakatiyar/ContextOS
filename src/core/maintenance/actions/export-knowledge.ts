@@ -12,6 +12,28 @@ import {
 } from '../../../utils/secure-state.js';
 import type { MaintenanceAction } from '../types.js';
 import { maintenanceArgs } from '../args.js';
+import { WorkspaceRegistry } from '../../workspace/registry.js';
+
+/** Portable identity of each exported project (RFC 0001); best effort and additive. */
+function projectIdentities(
+  home: string,
+  projectIds: string[]
+): Record<string, { canonical: string; kind: string }> {
+  let registry: WorkspaceRegistry | undefined;
+  try {
+    registry = new WorkspaceRegistry(home, { readonly: true });
+    return Object.fromEntries(
+      projectIds.map((id) => {
+        const { canonical, kind } = registry!.projectIdentity(id);
+        return [id, { canonical, kind }];
+      })
+    );
+  } catch {
+    return {};
+  } finally {
+    registry?.close();
+  }
+}
 
 const action: MaintenanceAction = {
   name: 'export_knowledge',
@@ -56,9 +78,14 @@ const action: MaintenanceAction = {
         legacyFacts: Object.values(perView).reduce((sum, facts) => sum + facts.length, 0)
       };
       const [single] = viewIds.length === 1 ? viewIds : [];
+      const identities = projectIdentities(ctx.home, projectIds);
       serialized = JSON.stringify({
         version: getPackageVersion(),
         scope: { groupId, projectIds, viewIds },
+        ...(projectIds.length === 1 && identities[projectIds[0]]
+          ? { projectIdentity: identities[projectIds[0]] }
+          : {}),
+        ...(Object.keys(identities).length ? { projectIdentities: identities } : {}),
         ...(single ? { repository: { repo_id: single } } : {}),
         data: {
           knowledge,

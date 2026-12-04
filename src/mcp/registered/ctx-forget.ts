@@ -12,6 +12,7 @@ export default function register(c: WorkspaceKnowledgeContext): void {
     scopeFor,
     wrap,
     resolveWriteContext,
+    forgetAccess,
     forgetSession
   } = c;
   server.tool(
@@ -25,10 +26,7 @@ export default function register(c: WorkspaceKnowledgeContext): void {
         graph.forget(
           args.id as string,
           scope.repoIds,
-          {
-            projectIds: scope.sources.map((source) => source.projectId),
-            groupId: scope.groupId ?? scope.workspaceId
-          },
+          forgetAccess(scope),
           resolveWriteContext(args)
         );
       context.clearCache();

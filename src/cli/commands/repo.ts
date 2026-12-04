@@ -46,10 +46,17 @@ repoCommand
   .command('remove <repo>')
   .description('Detach group membership or explicitly purge project data')
   .option('--purge', 'Delete every stored view and knowledge record for this project')
+  .option(
+    '--force',
+    'With --purge: also delete evidence-bearing project decisions that cannot move to a linked clone'
+  )
   .option('--group <name>', 'Group selector')
   .option('--workspace <name>', 'Alias for --group')
   .action(
-    async (selector: string, opts: { group?: string; workspace?: string; purge?: boolean }) => {
+    async (
+      selector: string,
+      opts: { group?: string; workspace?: string; purge?: boolean; force?: boolean }
+    ) => {
       const group = opts.group ?? opts.workspace ?? 'default';
       const registry = new WorkspaceRegistry();
       try {
@@ -57,7 +64,7 @@ repoCommand
           const ids = registry.views(selector).map((view) => view.repoId);
           await refreshWorkspaceDaemon(group, 'quiesce', ids);
           try {
-            registry.purgeProject(selector);
+            registry.purgeProject(selector, { force: opts.force });
           } finally {
             await refreshWorkspaceDaemon(group, 'resume', ids);
           }

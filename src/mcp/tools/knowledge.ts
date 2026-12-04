@@ -15,6 +15,7 @@ import { getErrorMessage } from '../../utils/errors.js';
 import path from 'node:path';
 import type { VerifiedLink } from '../../core/knowledge/graph-store.js';
 import { parseRef } from '../../core/workspace/identity.js';
+import { buildLinkScope } from '../../core/knowledge/link-scope.js';
 
 export function registerKnowledgeTools(server: McpServer, dbs: DB[]) {
   const primaryDb = dbs[0];
@@ -302,8 +303,21 @@ export function createWorkspaceKnowledgeContext(
       review: loadConfig({ cwd: source?.rootPath }).knowledge?.review
     });
   };
+  /** FactAccess for deleting facts: the selected projects widened by their link groups. */
+  const forgetAccess = (scope: ReturnType<typeof scopeFor>) => {
+    const linked = buildLinkScope(scope.sources, (projectId) => {
+      const identity = context.identity?.(projectId);
+      return identity ? [projectId, ...identity.linkedProjects.map((p) => p.projectId)] : [];
+    });
+    return {
+      projectIds: linked.projectIds,
+      linkGroups: linked.groups,
+      groupId: scope.groupId ?? scope.workspaceId
+    };
+  };
   return {
     resolveWriteContext,
+    forgetAccess,
     forgetSession: (
       id: string,
       scope: ReturnType<typeof scopeFor>,
