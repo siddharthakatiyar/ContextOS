@@ -8,16 +8,16 @@ files shipped by each upstream project.
 ## Reproducible dependency record
 
 The machine-readable dependency record is [`docs/sbom.cdx.json`](docs/sbom.cdx.json).
-It is a CycloneDX 1.5 SBOM generated from the repository lockfile with:
+The CycloneDX 1.5 SBOM combines the npm lockfile and the bundled grammar manifest.
 
 ```bash
-npm sbom --sbom-format cyclonedx --package-lock-only > docs/sbom.cdx.json
+npm sbom --sbom-format cyclonedx --package-lock-only | node scripts/generate-sbom.mjs > docs/sbom.cdx.json
 ```
 
 The current root package is `@siddharthakatiyar/contextos@1.3.1`; the `docs`
 workspace is `docs@1.3.1`. The lockfile contains 914 package locations (the
-root project is excluded from that count), and the SBOM contains 913 component
-records plus 914 dependency records. npm's SBOM writer omits license objects
+root project is excluded from that count), and the SBOM contains 925 component
+records plus 926 dependency records, including 12 bundled grammars. npm's SBOM writer omits license objects
 for the private workspace and for the `sqlite-vec` package entries; those
 metadata gaps are called out below rather than inferred.
 
@@ -25,7 +25,7 @@ The lockfile license metadata currently groups as follows:
 
 | SPDX/package license metadata                  | Package locations |
 | ---------------------------------------------- | ----------------: |
-| MIT                                            |               716 |
+| MIT                                            |               717 |
 | Apache-2.0                                     |                47 |
 | ISC                                            |                47 |
 | BSD-3-Clause                                   |                23 |
@@ -64,18 +64,6 @@ third-party material that deserves an explicit release check:
 | `sharp` and `@img/sharp-linux-x64`                           | 0.35.5            | Apache-2.0                                                                           | [sharp repository](https://github.com/lovell/sharp)                                                                                                         |
 | `@img/sharp-libvips-linux-x64` and musl variant              | 1.3.4             | LGPL-3.0-or-later in package metadata                                                | [sharp-libvips third-party notices](https://github.com/lovell/sharp-libvips/blob/main/THIRD-PARTY-NOTICES.md); [libvips project](https://www.libvips.org/)  |
 | `web-tree-sitter` | 0.27.2 | MIT | [Tree-sitter](https://github.com/tree-sitter/tree-sitter) |
-| `@lumis-sh/wasm-c` | 0.26.5 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-c/v/0.26.5) |
-| `@lumis-sh/wasm-cpp` | 0.26.4 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-cpp/v/0.26.4) |
-| `@lumis-sh/wasm-csharp` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-csharp/v/0.26.7) |
-| `@lumis-sh/wasm-go` | 0.26.6 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-go/v/0.26.6) |
-| `@lumis-sh/wasm-java` | 0.26.5 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-java/v/0.26.5) |
-| `@lumis-sh/wasm-kotlin` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-kotlin/v/0.26.7) |
-| `@lumis-sh/wasm-python` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-python/v/0.26.7) |
-| `@lumis-sh/wasm-ruby` | 0.26.6 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-ruby/v/0.26.6) |
-| `@lumis-sh/wasm-rust` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-rust/v/0.26.7) |
-| `@lumis-sh/wasm-swift` | 0.26.7 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-swift/v/0.26.7) |
-| `@lumis-sh/wasm-tsx` | 0.26.5 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-tsx/v/0.26.5) |
-| `@lumis-sh/wasm-typescript` | 0.26.5 | MIT | [Lumis grammar package](https://www.npmjs.com/package/@lumis-sh/wasm-typescript/v/0.26.5) |
 
 The `sharp` and libvips packages are transitive dependencies of the
 Transformers package. ContextOS's embedding path processes text and does not
@@ -88,6 +76,26 @@ The runtime embedding model is `sentence-transformers/all-MiniLM-L6-v2`, loaded
 on demand into `~/.contextos/models`. The model is not downloaded by the SBOM
 or by this inventory. Review its [model card and license metadata](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
 when a release includes a populated model cache or redistributes model files.
+
+## Bundled Tree-sitter grammars
+
+The package includes the upstream MIT license texts in [`grammars/licenses/`](grammars/licenses/).
+The [grammar manifest](grammars/manifest.json) records full commit IDs and WASM checksums.
+
+| Grammar | Upstream commit | License |
+| --- | --- | --- |
+| `c` | [tree-sitter/tree-sitter-c@b780e47fc780](https://github.com/tree-sitter/tree-sitter-c/tree/b780e47fc780ddc8da13afa35a3f4ed5c157823d) | MIT |
+| `cpp` | [tree-sitter/tree-sitter-cpp@f41e1a044c8a](https://github.com/tree-sitter/tree-sitter-cpp/tree/f41e1a044c8a84ea9fa8577fdd2eab92ec96de02) | MIT |
+| `csharp` | [tree-sitter/tree-sitter-c-sharp@d4bbe18103c3](https://github.com/tree-sitter/tree-sitter-c-sharp/tree/d4bbe18103c3380c6454085e589d2610938da142) | MIT |
+| `go` | [tree-sitter/tree-sitter-go@1547678a9da5](https://github.com/tree-sitter/tree-sitter-go/tree/1547678a9da59885853f5f5cc8a99cc203fa2e2c) | MIT |
+| `java` | [tree-sitter/tree-sitter-java@94703d5a6bed](https://github.com/tree-sitter/tree-sitter-java/tree/94703d5a6bed02b98e438d7cad1136c01a60ba2c) | MIT |
+| `kotlin` | [fwcd/tree-sitter-kotlin@e1a2d5ad1f61](https://github.com/fwcd/tree-sitter-kotlin/tree/e1a2d5ad1f61f5740677183cd4125bb071cd2f30) | MIT |
+| `python` | [tree-sitter/tree-sitter-python@0e87bd70e972](https://github.com/tree-sitter/tree-sitter-python/tree/0e87bd70e972aff4e060d375166e750e3f498a8b) | MIT |
+| `ruby` | [tree-sitter/tree-sitter-ruby@8785f80df97f](https://github.com/tree-sitter/tree-sitter-ruby/tree/8785f80df97f6b53a6005a5d842b8a1358fe3fdd) | MIT |
+| `rust` | [tree-sitter/tree-sitter-rust@77a3747266f4](https://github.com/tree-sitter/tree-sitter-rust/tree/77a3747266f4d621d0757825e6b11edcbf991ca5) | MIT |
+| `swift` | [alex-pinkus/tree-sitter-swift@b241aa0192f5](https://github.com/alex-pinkus/tree-sitter-swift/tree/b241aa0192f5b2f9865c926914989864e782628c) | MIT |
+| `tsx` | [tree-sitter/tree-sitter-typescript@f975a621f4e7](https://github.com/tree-sitter/tree-sitter-typescript/tree/f975a621f4e7f532fe322e13c4f79495e0a7b2e7) | MIT |
+| `typescript` | [tree-sitter/tree-sitter-typescript@f975a621f4e7](https://github.com/tree-sitter/tree-sitter-typescript/tree/f975a621f4e7f532fe322e13c4f79495e0a7b2e7) | MIT |
 
 ## Repository assets and provenance
 

@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:a79dfab8-f1be-43c2-af27-a0f6478ea870",
+  "serialNumber": "urn:uuid:09133b0e-4687-48cc-a16b-aa6a957cdde5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-11-17T08:13:23.455Z",
+    "timestamp": "2026-12-04T15:12:11.073Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -15,7 +15,7 @@
       {
         "vendor": "npm",
         "name": "cli",
-        "version": "10.9.8"
+        "version": "10.9.4"
       }
     ],
     "component": {
@@ -3823,12 +3823,12 @@
       ]
     },
     {
-      "bom-ref": "@hono/node-server@2.1.5",
+      "bom-ref": "@hono/node-server@2.1.8",
       "type": "library",
       "name": "@hono/node-server",
-      "version": "2.1.5",
+      "version": "2.1.8",
       "scope": "required",
-      "purl": "pkg:npm/%40hono/node-server@2.1.5",
+      "purl": "pkg:npm/%40hono/node-server@2.1.8",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -3838,13 +3838,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.5.tgz"
+          "url": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.8.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "3203ff234e8676fb22943b29324fea991ce993c2ce512b4fea31406d2462e345b4f43868c949fe323edec8a2023ea7982b26ce8d514b548010cefbb56df21aed"
+          "content": "8dd7fb14787a0359738e91c7414831b20d86784476bcc7ad9c039f78072dcdca258ba8da9a52be340c0be83b2be45977052ded61443309db598d4f10c6fedb10"
         }
       ],
       "licenses": [
@@ -3917,270 +3917,6 @@
         {
           "license": {
             "id": "Apache-2.0"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-c@0.26.5",
-      "type": "library",
-      "name": "@lumis-sh/wasm-c",
-      "version": "0.26.5",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-c@0.26.5",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-c"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-cpp@0.26.4",
-      "type": "library",
-      "name": "@lumis-sh/wasm-cpp",
-      "version": "0.26.4",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-cpp@0.26.4",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-cpp"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-csharp@0.26.7",
-      "type": "library",
-      "name": "@lumis-sh/wasm-csharp",
-      "version": "0.26.7",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-csharp@0.26.7",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-csharp"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-go@0.26.6",
-      "type": "library",
-      "name": "@lumis-sh/wasm-go",
-      "version": "0.26.6",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-go@0.26.6",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-go"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-java@0.26.5",
-      "type": "library",
-      "name": "@lumis-sh/wasm-java",
-      "version": "0.26.5",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-java@0.26.5",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-java"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-kotlin@0.26.7",
-      "type": "library",
-      "name": "@lumis-sh/wasm-kotlin",
-      "version": "0.26.7",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-kotlin@0.26.7",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-kotlin"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-python@0.26.7",
-      "type": "library",
-      "name": "@lumis-sh/wasm-python",
-      "version": "0.26.7",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-python@0.26.7",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-python"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-ruby@0.26.6",
-      "type": "library",
-      "name": "@lumis-sh/wasm-ruby",
-      "version": "0.26.6",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-ruby@0.26.6",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-ruby"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-rust@0.26.7",
-      "type": "library",
-      "name": "@lumis-sh/wasm-rust",
-      "version": "0.26.7",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-rust@0.26.7",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-rust"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-swift@0.26.7",
-      "type": "library",
-      "name": "@lumis-sh/wasm-swift",
-      "version": "0.26.7",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-swift@0.26.7",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-swift"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-tsx@0.26.5",
-      "type": "library",
-      "name": "@lumis-sh/wasm-tsx",
-      "version": "0.26.5",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-tsx@0.26.5",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-tsx"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@lumis-sh/wasm-typescript@0.26.5",
-      "type": "library",
-      "name": "@lumis-sh/wasm-typescript",
-      "version": "0.26.5",
-      "scope": "required",
-      "purl": "pkg:npm/%40lumis-sh/wasm-typescript@0.26.5",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@lumis-sh/wasm-typescript"
-        }
-      ],
-      "externalReferences": [],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
           }
         }
       ]
@@ -5221,12 +4957,12 @@
       ]
     },
     {
-      "bom-ref": "@isaacs/nonrecursive-glob-match@1.0.3",
+      "bom-ref": "@isaacs/nonrecursive-glob-match@1.1.0",
       "type": "library",
       "name": "@isaacs/nonrecursive-glob-match",
-      "version": "1.0.3",
+      "version": "1.1.0",
       "scope": "required",
-      "purl": "pkg:npm/%40isaacs/nonrecursive-glob-match@1.0.3",
+      "purl": "pkg:npm/%40isaacs/nonrecursive-glob-match@1.1.0",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -5236,13 +4972,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.0.3.tgz"
+          "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "488ee4c8a1eae175c3468cf0fabf4695166489ad59905ae92d6f7caf6202d81a6bf18905184ddfbe3ce6c421b4c7bf00fbeebd1e60cdac3bd23180599871a928"
+          "content": "18f9bf0dbbe4e512e68519f15c86bb9d3a4ad31b65e04d308f432c96cb8d889d45211394fb6fbd960502fdd805ec4cb84025a17c4b20c6294c44c09d1cf7c37f"
         }
       ],
       "licenses": [
@@ -10965,19 +10701,30 @@
       ]
     },
     {
-      "bom-ref": "cross-spawn@7.0.6",
+      "bom-ref": "cross-spawn@7.1.2",
       "type": "library",
       "name": "cross-spawn",
-      "version": "7.0.6",
+      "version": "7.1.2",
       "scope": "required",
-      "purl": "pkg:npm/cross-spawn@7.0.6",
+      "purl": "pkg:npm/cross-spawn@7.1.2",
       "properties": [
         {
           "name": "cdx:npm:package:path",
           "value": "node_modules/cross-spawn"
         }
       ],
-      "externalReferences": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f013cadabfac2960bcb038a74702f0ac532ada55d3041c33618101f4b882ce77ccbab3a2e053af41f96add738b186f873dd3125697be93fb3debe02d0c43a03e"
+        }
+      ],
       "licenses": [
         {
           "license": {
@@ -14802,12 +14549,12 @@
       ]
     },
     {
-      "bom-ref": "glob@14.0.2",
+      "bom-ref": "glob@14.0.6",
       "type": "library",
       "name": "glob",
-      "version": "14.0.2",
+      "version": "14.0.6",
       "scope": "required",
-      "purl": "pkg:npm/glob@14.0.2",
+      "purl": "pkg:npm/glob@14.0.6",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -14817,13 +14564,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/glob/-/glob-14.0.2.tgz"
+          "url": "https://registry.npmjs.org/glob/-/glob-14.0.6.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "bdf3204d1d9d8cc1cf51c86c24c2e9665610bed8d52fe987a44af9c0fa6809b42cdafaff14134afb71a797d02b6b50d2b3801e838786f478800dbe7fae463f64"
+          "content": "3b05e354fdacbd8e44c8b63be557a4f7a0bca8ae3782aaede31b19faa4882dd9da12224f5e477ada671f512371fd3404ad045dbb9b8ce6417aeec7ce36b6a02b"
         }
       ],
       "licenses": [
@@ -18279,12 +18026,12 @@
       ]
     },
     {
-      "bom-ref": "minimatch@11.0.1",
+      "bom-ref": "minimatch@11.0.10",
       "type": "library",
       "name": "minimatch",
-      "version": "11.0.1",
+      "version": "11.0.10",
       "scope": "required",
-      "purl": "pkg:npm/minimatch@11.0.1",
+      "purl": "pkg:npm/minimatch@11.0.10",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -18294,13 +18041,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.1.tgz"
+          "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.10.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "b7e567e835f8c0f0b14b6df2d370b4ba117b4b58e98b519fa8fae79448a9089680db292235b3245650eeb59b66bcb7d171437a47c018565cd3b10ad3e116682d"
+          "content": "2f7fdc8e143913a95fb74542a7fda63b721cef8467bad2b2debcfb886c29ffac3584a70edbada0dab6df69c172c3a7818a0e4e748d27bb93e9b80d3f590b3d4f"
         }
       ],
       "licenses": [
@@ -19181,19 +18928,63 @@
       ]
     },
     {
-      "bom-ref": "ora@9.4.0",
+      "bom-ref": "ora@10.0.0",
       "type": "library",
       "name": "ora",
-      "version": "9.4.0",
+      "version": "10.0.0",
       "scope": "required",
-      "purl": "pkg:npm/ora@9.4.0",
+      "purl": "pkg:npm/ora@10.0.0",
       "properties": [
         {
           "name": "cdx:npm:package:path",
           "value": "node_modules/ora"
         }
       ],
-      "externalReferences": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ora/-/ora-10.0.0.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8e5c6f4a52e2d5a2a03d49d17fc34c8f0ca8af508ce0af9f6b1bb2707613bf28238ed90ce7dead4015c6129fcf40056acdfb6b081311265c3af910094b99ceb5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "chalk@6.0.1",
+      "type": "library",
+      "name": "chalk",
+      "version": "6.0.1",
+      "scope": "required",
+      "purl": "pkg:npm/chalk@6.0.1",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/ora/node_modules/chalk"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/chalk/-/chalk-6.0.1.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fc27ba28d9b7bc86d674c94d9dae9154867f2024319c9c4289c7ade4b04a2bd65f7c192acc3c34c61f4488a4a58dd46d8884354b5cf862072c714506ccd096ac"
+        }
+      ],
       "licenses": [
         {
           "license": {
@@ -21877,19 +21668,30 @@
       ]
     },
     {
-      "bom-ref": "string-width@8.2.1",
+      "bom-ref": "string-width@8.3.0",
       "type": "library",
       "name": "string-width",
-      "version": "8.2.1",
+      "version": "8.3.0",
       "scope": "required",
-      "purl": "pkg:npm/string-width@8.2.1",
+      "purl": "pkg:npm/string-width@8.3.0",
       "properties": [
         {
           "name": "cdx:npm:package:path",
           "value": "node_modules/string-width"
         }
       ],
-      "externalReferences": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/string-width/-/string-width-8.3.0.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "65b9993342428a140df757569f1a22a53d8a384c87a84c9f4575328ee4615bc6ffc67a8f0e8ab88161150294d56bd75bdb037c9a6a229201416e387bd7e70679"
+        }
+      ],
       "licenses": [
         {
           "license": {
@@ -23939,7 +23741,18 @@
           "value": "node_modules/web-tree-sitter"
         }
       ],
-      "externalReferences": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/web-tree-sitter/-/web-tree-sitter-0.27.2.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "651a3ce86288e1a392040a8eacf982b6b884c48df1233bb5b0dc3f57abf76f8406c6b1263b5f451b06cc35dca1c373092c0648c34c40574a12a6a5f7eb5780c9"
+        }
+      ],
       "licenses": [
         {
           "license": {
@@ -24496,6 +24309,318 @@
           }
         }
       ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-c@b780e47fc780ddc8da13afa35a3f4ed5c157823d",
+      "type": "library",
+      "name": "tree-sitter-c",
+      "version": "b780e47fc780ddc8da13afa35a3f4ed5c157823d",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2030a766fa6c6fe18039524008e52fd4a4995bdd9ed07fc4a73ec892450d2f4a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-c/tree/b780e47fc780ddc8da13afa35a3f4ed5c157823d"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-cpp@f41e1a044c8a84ea9fa8577fdd2eab92ec96de02",
+      "type": "library",
+      "name": "tree-sitter-cpp",
+      "version": "f41e1a044c8a84ea9fa8577fdd2eab92ec96de02",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f5ff3ba7af054af846f37dfd2525bdfede95530d5747a8fe30df87d070ece607"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-cpp/tree/f41e1a044c8a84ea9fa8577fdd2eab92ec96de02"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-csharp@d4bbe18103c3380c6454085e589d2610938da142",
+      "type": "library",
+      "name": "tree-sitter-csharp",
+      "version": "d4bbe18103c3380c6454085e589d2610938da142",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e137386fcdfc2562a058f8048c76ab77b0663a318cb62d8026cd4d2e94944231"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-c-sharp/tree/d4bbe18103c3380c6454085e589d2610938da142"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-go@1547678a9da59885853f5f5cc8a99cc203fa2e2c",
+      "type": "library",
+      "name": "tree-sitter-go",
+      "version": "1547678a9da59885853f5f5cc8a99cc203fa2e2c",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "058a4f6c7cb7156c599c2ca07af9645f03b3f655b84bced9c72816e755c7030b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-go/tree/1547678a9da59885853f5f5cc8a99cc203fa2e2c"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-java@94703d5a6bed02b98e438d7cad1136c01a60ba2c",
+      "type": "library",
+      "name": "tree-sitter-java",
+      "version": "94703d5a6bed02b98e438d7cad1136c01a60ba2c",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6476728734128931bd50de2d1e5e9c75c506b51e278f54eaf709836a0de35759"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-java/tree/94703d5a6bed02b98e438d7cad1136c01a60ba2c"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-kotlin@e1a2d5ad1f61f5740677183cd4125bb071cd2f30",
+      "type": "library",
+      "name": "tree-sitter-kotlin",
+      "version": "e1a2d5ad1f61f5740677183cd4125bb071cd2f30",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7f522f2e3ef633735b3e2bdea165071b5ad0a99d6201e84acab49017590f812a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fwcd/tree-sitter-kotlin/tree/e1a2d5ad1f61f5740677183cd4125bb071cd2f30"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-python@0e87bd70e972aff4e060d375166e750e3f498a8b",
+      "type": "library",
+      "name": "tree-sitter-python",
+      "version": "0e87bd70e972aff4e060d375166e750e3f498a8b",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b598c4433a725184802c4529d067edf6d348ff3e6c4fb5a14ae725a10f801705"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-python/tree/0e87bd70e972aff4e060d375166e750e3f498a8b"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-ruby@8785f80df97f6b53a6005a5d842b8a1358fe3fdd",
+      "type": "library",
+      "name": "tree-sitter-ruby",
+      "version": "8785f80df97f6b53a6005a5d842b8a1358fe3fdd",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7517532a1f59a091d975aed230094526b628ac67e8b08347a116565f6a4b1430"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-ruby/tree/8785f80df97f6b53a6005a5d842b8a1358fe3fdd"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-rust@77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "type": "library",
+      "name": "tree-sitter-rust",
+      "version": "77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "158bd555055271ba754f52574fc12c8d5c6aa7316fefeddd3fa563297f50d5c8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-rust/tree/77a3747266f4d621d0757825e6b11edcbf991ca5"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-swift@b241aa0192f5b2f9865c926914989864e782628c",
+      "type": "library",
+      "name": "tree-sitter-swift",
+      "version": "b241aa0192f5b2f9865c926914989864e782628c",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "485da8580204222309a335e60c3971f69943cb4d663e407c9bb219121deda8d5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/alex-pinkus/tree-sitter-swift/tree/b241aa0192f5b2f9865c926914989864e782628c"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-tsx@f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "type": "library",
+      "name": "tree-sitter-tsx",
+      "version": "f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3c6cb1c86cecc6d8c99b3a7dfc0aba8b838e2adf036bb23f384d6d8be395ae30"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-typescript/tree/f975a621f4e7f532fe322e13c4f79495e0a7b2e7"
+        }
+      ]
+    },
+    {
+      "bom-ref": "grammar:tree-sitter-typescript@f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "type": "library",
+      "name": "tree-sitter-typescript",
+      "version": "f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d24392183c75c103feafb827c9c086de00c30198e27f362cc971fbca6e91a87f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/tree-sitter/tree-sitter-typescript/tree/f975a621f4e7f532fe322e13c4f79495e0a7b2e7"
+        }
+      ]
     }
   ],
   "dependencies": [
@@ -24504,30 +24629,18 @@
       "dependsOn": [
         "docs@1.3.1",
         "@huggingface/transformers@4.3.0",
-        "@lumis-sh/wasm-c@0.26.5",
-        "@lumis-sh/wasm-cpp@0.26.4",
-        "@lumis-sh/wasm-csharp@0.26.7",
-        "@lumis-sh/wasm-go@0.26.6",
-        "@lumis-sh/wasm-java@0.26.5",
-        "@lumis-sh/wasm-kotlin@0.26.7",
-        "@lumis-sh/wasm-python@0.26.7",
-        "@lumis-sh/wasm-ruby@0.26.6",
-        "@lumis-sh/wasm-rust@0.26.7",
-        "@lumis-sh/wasm-swift@0.26.7",
-        "@lumis-sh/wasm-tsx@0.26.5",
-        "@lumis-sh/wasm-typescript@0.26.5",
         "@modelcontextprotocol/sdk@1.32.1",
         "better-sqlite3@12.10.0",
         "chalk@5.6.2",
         "chokidar@5.0.0",
         "cli-progress@3.12.0",
         "commander@15.0.0",
-        "glob@14.0.2",
+        "glob@14.0.6",
         "gpt-tokenizer@3.4.0",
         "ignore@7.0.9",
         "js-yaml@4.3.2",
-        "minimatch@11.0.1",
-        "ora@9.4.0",
+        "minimatch@11.0.10",
+        "ora@10.0.0",
         "sqlite-vec@0.1.9",
         "update-notifier@7.3.1",
         "web-tree-sitter@0.27.2",
@@ -24543,7 +24656,19 @@
         "tsx@4.22.4",
         "typescript@6.0.3",
         "typescript-eslint@8.64.0",
-        "vitest@4.1.11"
+        "vitest@4.1.11",
+        "grammar:tree-sitter-c@b780e47fc780ddc8da13afa35a3f4ed5c157823d",
+        "grammar:tree-sitter-cpp@f41e1a044c8a84ea9fa8577fdd2eab92ec96de02",
+        "grammar:tree-sitter-csharp@d4bbe18103c3380c6454085e589d2610938da142",
+        "grammar:tree-sitter-go@1547678a9da59885853f5f5cc8a99cc203fa2e2c",
+        "grammar:tree-sitter-java@94703d5a6bed02b98e438d7cad1136c01a60ba2c",
+        "grammar:tree-sitter-kotlin@e1a2d5ad1f61f5740677183cd4125bb071cd2f30",
+        "grammar:tree-sitter-python@0e87bd70e972aff4e060d375166e750e3f498a8b",
+        "grammar:tree-sitter-ruby@8785f80df97f6b53a6005a5d842b8a1358fe3fdd",
+        "grammar:tree-sitter-rust@77a3747266f4d621d0757825e6b11edcbf991ca5",
+        "grammar:tree-sitter-swift@b241aa0192f5b2f9865c926914989864e782628c",
+        "grammar:tree-sitter-tsx@f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+        "grammar:tree-sitter-typescript@f975a621f4e7f532fe322e13c4f79495e0a7b2e7"
       ]
     },
     {
@@ -25077,7 +25202,7 @@
     {
       "ref": "execa@5.1.1",
       "dependsOn": [
-        "cross-spawn@7.0.6",
+        "cross-spawn@7.1.2",
         "get-stream@6.0.1",
         "human-signals@2.1.0",
         "is-stream@2.0.1",
@@ -25409,7 +25534,7 @@
       "dependsOn": []
     },
     {
-      "ref": "@hono/node-server@2.1.5",
+      "ref": "@hono/node-server@2.1.8",
       "dependsOn": [
         "hono@4.13.16"
       ]
@@ -25431,54 +25556,6 @@
         "onnxruntime-web@1.31.0-dev.20260914-8d85527a0",
         "sharp@0.35.5"
       ]
-    },
-    {
-      "ref": "@lumis-sh/wasm-c@0.26.5",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-cpp@0.26.4",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-csharp@0.26.7",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-go@0.26.6",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-java@0.26.5",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-kotlin@0.26.7",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-python@0.26.7",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-ruby@0.26.6",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-rust@0.26.7",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-swift@0.26.7",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-tsx@0.26.5",
-      "dependsOn": []
-    },
-    {
-      "ref": "@lumis-sh/wasm-typescript@0.26.5",
-      "dependsOn": []
     },
     {
       "ref": "@humanfs/core@0.19.2",
@@ -25647,7 +25724,7 @@
       "dependsOn": []
     },
     {
-      "ref": "@isaacs/nonrecursive-glob-match@1.0.3",
+      "ref": "@isaacs/nonrecursive-glob-match@1.1.0",
       "dependsOn": []
     },
     {
@@ -25688,12 +25765,12 @@
     {
       "ref": "@modelcontextprotocol/sdk@1.32.1",
       "dependsOn": [
-        "@hono/node-server@2.1.5",
+        "@hono/node-server@2.1.8",
         "ajv@8.20.0",
         "ajv-formats@3.0.1",
         "content-type@1.0.5",
         "cors@2.8.6",
-        "cross-spawn@7.0.6",
+        "cross-spawn@7.1.2",
         "eventsource@3.0.7",
         "eventsource-parser@3.1.0",
         "express@5.2.1",
@@ -26943,7 +27020,7 @@
       ]
     },
     {
-      "ref": "cross-spawn@7.0.6",
+      "ref": "cross-spawn@7.1.2",
       "dependsOn": [
         "path-key@3.1.1",
         "shebang-command@2.0.0",
@@ -27332,7 +27409,7 @@
         "@types/estree@1.0.9",
         "ajv@6.15.0",
         "chalk@4.1.2",
-        "cross-spawn@7.0.6",
+        "cross-spawn@7.1.2",
         "debug@4.4.3",
         "escape-string-regexp@4.0.0",
         "eslint-scope@8.4.0",
@@ -27701,7 +27778,7 @@
       "ref": "execa@9.6.1",
       "dependsOn": [
         "@sindresorhus/merge-streams@4.0.0",
-        "cross-spawn@7.0.6",
+        "cross-spawn@7.1.2",
         "figures@6.1.0",
         "get-stream@9.0.1",
         "human-signals@8.0.1",
@@ -27987,9 +28064,9 @@
       "dependsOn": []
     },
     {
-      "ref": "glob@14.0.2",
+      "ref": "glob@14.0.6",
       "dependsOn": [
-        "minimatch@11.0.1",
+        "minimatch@11.0.10",
         "minipass@7.1.3",
         "path-scurry@3.0.0"
       ]
@@ -28719,9 +28796,9 @@
       "dependsOn": []
     },
     {
-      "ref": "minimatch@11.0.1",
+      "ref": "minimatch@11.0.10",
       "dependsOn": [
-        "@isaacs/nonrecursive-glob-match@1.0.3",
+        "@isaacs/nonrecursive-glob-match@1.1.0",
         "brace-expansion@5.0.12"
       ]
     },
@@ -28950,17 +29027,21 @@
       ]
     },
     {
-      "ref": "ora@9.4.0",
+      "ref": "ora@10.0.0",
       "dependsOn": [
-        "chalk@5.6.2",
+        "chalk@6.0.1",
         "cli-cursor@5.0.0",
         "cli-spinners@3.4.0",
         "is-interactive@2.0.0",
         "is-unicode-supported@2.1.0",
         "log-symbols@7.0.1",
         "stdin-discarder@0.3.2",
-        "string-width@8.2.1"
+        "string-width@8.3.0"
       ]
+    },
+    {
+      "ref": "chalk@6.0.1",
+      "dependsOn": []
     },
     {
       "ref": "own-keys@1.0.1",
@@ -29684,7 +29765,7 @@
       ]
     },
     {
-      "ref": "string-width@8.2.1",
+      "ref": "string-width@8.3.0",
       "dependsOn": [
         "get-east-asian-width@1.6.0",
         "strip-ansi@7.2.0"
@@ -30348,6 +30429,54 @@
       "dependsOn": [
         "zod@4.6.7"
       ]
+    },
+    {
+      "ref": "grammar:tree-sitter-c@b780e47fc780ddc8da13afa35a3f4ed5c157823d",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-cpp@f41e1a044c8a84ea9fa8577fdd2eab92ec96de02",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-csharp@d4bbe18103c3380c6454085e589d2610938da142",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-go@1547678a9da59885853f5f5cc8a99cc203fa2e2c",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-java@94703d5a6bed02b98e438d7cad1136c01a60ba2c",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-kotlin@e1a2d5ad1f61f5740677183cd4125bb071cd2f30",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-python@0e87bd70e972aff4e060d375166e750e3f498a8b",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-ruby@8785f80df97f6b53a6005a5d842b8a1358fe3fdd",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-rust@77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-swift@b241aa0192f5b2f9865c926914989864e782628c",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-tsx@f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "dependsOn": []
+    },
+    {
+      "ref": "grammar:tree-sitter-typescript@f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "dependsOn": []
     }
   ]
 }

@@ -1,0 +1,110 @@
+[
+  {
+    "language": "c",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-c",
+    "commit": "b780e47fc780ddc8da13afa35a3f4ed5c157823d",
+    "tag": "v0.24.2",
+    "cliVersion": "0.27.2",
+    "sha256": "2030a766fa6c6fe18039524008e52fd4a4995bdd9ed07fc4a73ec892450d2f4a",
+    "license": "MIT"
+  },
+  {
+    "language": "cpp",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-cpp",
+    "commit": "f41e1a044c8a84ea9fa8577fdd2eab92ec96de02",
+    "tag": "v0.23.4",
+    "cliVersion": "0.27.2",
+    "sha256": "f5ff3ba7af054af846f37dfd2525bdfede95530d5747a8fe30df87d070ece607",
+    "license": "MIT"
+  },
+  {
+    "language": "csharp",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-c-sharp",
+    "commit": "d4bbe18103c3380c6454085e589d2610938da142",
+    "tag": "v0.24.0",
+    "cliVersion": "0.27.2",
+    "sha256": "e137386fcdfc2562a058f8048c76ab77b0663a318cb62d8026cd4d2e94944231",
+    "license": "MIT"
+  },
+  {
+    "language": "go",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-go",
+    "commit": "1547678a9da59885853f5f5cc8a99cc203fa2e2c",
+    "tag": "v0.25.0",
+    "cliVersion": "0.27.2",
+    "sha256": "058a4f6c7cb7156c599c2ca07af9645f03b3f655b84bced9c72816e755c7030b",
+    "license": "MIT"
+  },
+  {
+    "language": "java",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-java",
+    "commit": "94703d5a6bed02b98e438d7cad1136c01a60ba2c",
+    "tag": "v0.23.5",
+    "cliVersion": "0.27.2",
+    "sha256": "6476728734128931bd50de2d1e5e9c75c506b51e278f54eaf709836a0de35759",
+    "license": "MIT"
+  },
+  {
+    "language": "kotlin",
+    "upstream": "https://github.com/fwcd/tree-sitter-kotlin",
+    "commit": "e1a2d5ad1f61f5740677183cd4125bb071cd2f30",
+    "tag": "0.3.8",
+    "cliVersion": "0.27.2",
+    "sha256": "7f522f2e3ef633735b3e2bdea165071b5ad0a99d6201e84acab49017590f812a",
+    "license": "MIT"
+  },
+  {
+    "language": "python",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-python",
+    "commit": "0e87bd70e972aff4e060d375166e750e3f498a8b",
+    "tag": null,
+    "cliVersion": "0.27.2",
+    "sha256": "b598c4433a725184802c4529d067edf6d348ff3e6c4fb5a14ae725a10f801705",
+    "license": "MIT"
+  },
+  {
+    "language": "ruby",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-ruby",
+    "commit": "8785f80df97f6b53a6005a5d842b8a1358fe3fdd",
+    "tag": null,
+    "cliVersion": "0.27.2",
+    "sha256": "7517532a1f59a091d975aed230094526b628ac67e8b08347a116565f6a4b1430",
+    "license": "MIT"
+  },
+  {
+    "language": "rust",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-rust",
+    "commit": "77a3747266f4d621d0757825e6b11edcbf991ca5",
+    "tag": "v0.24.2",
+    "cliVersion": "0.27.2",
+    "sha256": "158bd555055271ba754f52574fc12c8d5c6aa7316fefeddd3fa563297f50d5c8",
+    "license": "MIT"
+  },
+  {
+    "language": "swift",
+    "upstream": "https://github.com/alex-pinkus/tree-sitter-swift",
+    "commit": "b241aa0192f5b2f9865c926914989864e782628c",
+    "tag": null,
+    "cliVersion": "0.27.2",
+    "sha256": "485da8580204222309a335e60c3971f69943cb4d663e407c9bb219121deda8d5",
+    "license": "MIT"
+  },
+  {
+    "language": "tsx",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-typescript",
+    "commit": "f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+    "tag": "v0.23.2",
+    "cliVersion": "0.27.2",
+    "sha256": "3c6cb1c86cecc6d8c99b3a7dfc0aba8b838e2adf036bb23f384d6d8be395ae30",
+    "license": "MIT"
+  },
+  {
+    "language": "typescript",
+    "upstream": "https://github.com/tree-sitter/tree-sitter-typescript",
+    "commit": "f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+    "tag": "v0.23.2",
+    "cliVersion": "0.27.2",
+    "sha256": "d24392183c75c103feafb827c9c086de00c30198e27f362cc971fbca6e91a87f",
+    "license": "MIT"
+  }
+]

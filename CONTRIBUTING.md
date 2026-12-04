@@ -34,3 +34,28 @@ For documentation, check out the `docs/` Next.js application.
 ## Questions?
 
 See [SUPPORT.md](SUPPORT.md) for where to ask questions, report bugs and report security issues. You can also reach out to the maintainer on X [@siddharthakat25](https://x.com/siddharthakat25) or open a discussion if you need help navigating the codebase!
+
+## Rebuilding parser grammars
+
+ContextOS ships the 12 grammar WASMs and their upstream license texts in
+`grammars/`. Rebuilding requires Git, the project's supported Node.js version,
+and the [Tree-sitter CLI 0.27.2](https://github.com/tree-sitter/tree-sitter/releases/tag/v0.27.2).
+Put `tree-sitter` on your PATH or set `TREE_SITTER_CLI` to its absolute path.
+The CLI downloads its pinned WASI SDK and Binaryen toolchains on first use.
+
+Dependabot tracks npm dependencies. Grammar updates are manual. Edit the
+language's upstream commit and matching tag in `scripts/build-grammars.mjs`
+(use `null` for an untagged commit), then run:
+
+```bash
+node scripts/build-grammars.mjs
+npm sbom --sbom-format cyclonedx --package-lock-only | node scripts/generate-sbom.mjs > docs/sbom.cdx.json
+npm test -- tests/parser tests/chunker
+npm run build
+PACKAGE_TARBALL=$(npm pack --silent)
+npm run test:packed-install -- "$PACKAGE_TARBALL"
+```
+
+Update the corresponding entry in `THIRD-PARTY-NOTICES.md` and commit the
+regenerated WASMs, manifest, license texts, and SBOM. Run the grammar build
+twice and compare the manifest SHA-256 values when updating the pins.

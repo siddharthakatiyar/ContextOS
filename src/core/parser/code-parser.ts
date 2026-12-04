@@ -45,11 +45,9 @@ async function getParser(langName: string): Promise<Parser | null> {
 
   if (!languageCache.has(langName)) {
     try {
-      // Lumis uses csharp for the package and WASM filename.
-      const packageLang = langName === 'c_sharp' ? 'csharp' : langName;
-      const wasmPath = localRequire.resolve(
-        `@lumis-sh/wasm-${packageLang}/tree-sitter-${packageLang}.wasm`
-      );
+      // The bundled C# grammar uses csharp in its filename.
+      const wasmLanguage = langName === 'c_sharp' ? 'csharp' : langName;
+      const wasmPath = localRequire.resolve(`#grammars/tree-sitter-${wasmLanguage}.wasm`);
       const lang = await runtime.Language.load(wasmPath);
       languageCache.set(langName, lang);
     } catch (e) {
