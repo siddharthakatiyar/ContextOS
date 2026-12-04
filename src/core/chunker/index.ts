@@ -3,7 +3,7 @@ import { ParsedDocument, Section } from '../parser/types.js';
 import { Chunk } from '../storage/types.js';
 import { loadConfig } from '../../config/index.js';
 import { ChunkCreationOptions } from './types.js';
-import { estimateTokens } from '../../utils/tokens.js';
+import { estimateIndexTokens } from '../../utils/tokens.js';
 import { hashContent } from '../../utils/hash.js';
 import { STOPWORDS } from '../../utils/stopwords.js';
 
@@ -45,7 +45,7 @@ export function chunkDocument(doc: ParsedDocument, options: ChunkCreationOptions
           titleContext = currentBreadcrumbs.join(' > ');
         }
         titleContext = uniqueTitle(titleContext);
-        const tokens = estimateTokens(section.content);
+        const tokens = estimateIndexTokens(section.content);
 
         if (tokens > maxTokens) {
           // split by paragraphs if too long — never cutting through fenced code
@@ -72,7 +72,7 @@ export function chunkDocument(doc: ParsedDocument, options: ChunkCreationOptions
           };
 
           for (const block of blocks) {
-            const blockTokens = estimateTokens(block);
+            const blockTokens = estimateIndexTokens(block);
 
             // A single paragraph larger than the budget cannot make progress by
             // accumulation — hard-split it by lines so the budget contract holds.
@@ -188,7 +188,7 @@ function hardSplitByLines(text: string, maxTokens: number): string[] {
   };
 
   for (const line of text.split('\n')) {
-    const lineTokens = estimateTokens(line);
+    const lineTokens = estimateIndexTokens(line);
     if (tokens + lineTokens > maxTokens && buf.length > 0) {
       flushBuf();
     }
@@ -199,7 +199,7 @@ function hardSplitByLines(text: string, maxTokens: number): string[] {
       let cur = '';
       let curTokens = 0;
       for (const word of line.split(/\s+/)) {
-        const wordTokens = estimateTokens(word);
+        const wordTokens = estimateIndexTokens(word);
         if (curTokens + wordTokens + 1 > maxTokens && cur.length > 0) {
           pieces.push(cur);
           cur = '';
@@ -265,7 +265,7 @@ function createChunk(
     keywords: keywords.join(', '),
     hash: contentHashVal,
     importance: options.importance ?? 5,
-    tokenCount: estimateTokens(content),
+    tokenCount: estimateIndexTokens(content),
     fileType: 'markdown',
     fileStem,
     createdAt: Date.now(),

@@ -40,7 +40,7 @@ function resolveEncode(): EncodeFn | null {
 }
 
 import { loadConfig } from '../config/index.js';
-import { activeTokenProfile, encoderFor } from './token-model.js';
+import { activeTokenProfile, encoderFor, withTokenProfile } from './token-model.js';
 
 export function estimateTokens(text: string, fast?: boolean): number {
   if (!text) return 0;
@@ -67,4 +67,12 @@ export function estimateTokens(text: string, fast?: boolean): number {
 
   // `margin` is 1 unless a model hint selected a family without an exact local tokenizer.
   return Math.ceil(count * calibration * (activeTokenProfile()?.margin ?? 1));
+}
+
+/**
+ * Model-independent count for index-time data (chunk `tokenCount`). Ignores any active model
+ * hint so stored indexes never depend on which caller's query happened to trigger indexing.
+ */
+export function estimateIndexTokens(text: string, fast?: boolean): number {
+  return withTokenProfile(undefined, () => estimateTokens(text, fast));
 }

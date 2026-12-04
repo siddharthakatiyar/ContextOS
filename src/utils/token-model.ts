@@ -64,7 +64,12 @@ function estimated(family: keyof typeof FAMILY_MARGINS): TokenProfile {
 export function resolveTokenProfile(model: string | undefined | null): TokenProfile | undefined {
   if (typeof model !== 'string') return undefined;
   // Accept `provider/model` forms such as `anthropic/claude-sonnet-4`.
-  const name = model.trim().toLowerCase().split('/').pop() ?? '';
+  // Also accept dotted Bedrock / Vertex forms such as `us.anthropic.claude-sonnet-4-v1:0`.
+  const last = model.trim().toLowerCase().split('/').pop() ?? '';
+  const vendor = /^(?:[a-z]{2,4}\.)?(?:anthropic|google|deepseek|xai|openai|meta)\.(.+)$/.exec(
+    last
+  );
+  const name = vendor ? vendor[1] : last;
   if (!name) return undefined;
   if (name.startsWith('claude')) return estimated('claude');
   if (name.startsWith('gemini')) return estimated('gemini');

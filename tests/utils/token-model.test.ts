@@ -9,7 +9,7 @@ import {
   withTokenProfile,
   effectiveModel
 } from '../../src/utils/token-model.js';
-import { estimateTokens } from '../../src/utils/tokens.js';
+import { estimateIndexTokens, estimateTokens } from '../../src/utils/tokens.js';
 import { boundResponse, responseTokens } from '../../src/mcp/response-budget.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
@@ -131,5 +131,27 @@ describe('budget accounting per family', () => {
     expect(encodeO200k(JSON.stringify(result)).length * profile!.margin).toBeLessThanOrEqual(
       budget
     );
+  });
+});
+
+describe('model hint edge cases', () => {
+  it('resolves dotted Bedrock / Vertex model ids', () => {
+    expect(resolveTokenProfile('us.anthropic.claude-sonnet-4-20250514-v1:0')?.family).toBe(
+      'claude'
+    );
+    expect(resolveTokenProfile('anthropic.claude-3-haiku')?.family).toBe('claude');
+    expect(resolveTokenProfile('google.gemini-2.5-pro')?.family).toBe('gemini');
+    expect(resolveTokenProfile('bedrock/us.anthropic.claude-opus-4')?.family).toBe('claude');
+    expect(resolveTokenProfile('us.meta.llama3')).toBeUndefined();
+  });
+
+  it('keeps index-time token counts independent of an active model hint', () => {
+    const text = corpus()[0];
+    const base = estimateIndexTokens(text);
+    const hinted = withTokenProfile(resolveTokenProfile('claude-sonnet-4'), () =>
+      estimateIndexTokens(text)
+    );
+    expect(hinted).toBe(base);
+    expect(base).toBe(estimateTokens(text));
   });
 });
