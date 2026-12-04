@@ -53,7 +53,7 @@ Guardrails: the operation is deterministic local computation with no model calls
 }
 ```
 
-- `project`: a canonical identity (RFC 0001) or a local project selector. The packet always records the canonical identity.
+- `project`: a canonical identity (RFC 0001) or a local project selector. Because `WorkspaceRegistry.project(selector)` remains local-only in RFC 0001, `pack` resolves a canonical identity across all matching local projects and selects a clean view with `head == commit` (breaking ties across clones by `viewId` ascending). The packet always records the canonical identity.
 - `commit`: a full object ID. Short IDs and ref names are rejected, because they are not stable inputs. The CLI may resolve a ref to a full ID before it builds the request and must print the ID it used.
 - `role`: one of `implement`, `review`, `debug`, `test`, `explore`. Each role maps to a fixed, versioned weighting table: layer preferences, test-file and config demotion or promotion, and tier hints. Roles are data, not prompts.
 - `budget.tokens`: 256–32000, counted with the exact tokenizer. Packs fail if `gpt-tokenizer` cannot be loaded and never fall back to the heuristic.
