@@ -1,5 +1,5 @@
 import { createRequire } from 'module';
-import type Parser from 'web-tree-sitter';
+import type { Language, Node as SyntaxNode, Parser, Tree } from 'web-tree-sitter';
 import { ParsedCodeDocument, CodeSymbol } from './types.js';
 
 const localRequire = createRequire(import.meta.url);
@@ -23,26 +23,32 @@ const LANGUAGE_EXT_MAP: Record<string, string> = {
   '.hpp': 'cpp'
 };
 
-let TreeSitter: typeof Parser | null = null;
+type WebTreeSitter = typeof import('web-tree-sitter');
+
+let runtime: WebTreeSitter | null = null;
 let parserInitPromise: Promise<void> | null = null;
-const languageCache = new Map<string, Parser.Language>();
+const languageCache = new Map<string, Language>();
 
 async function getParser(langName: string): Promise<Parser | null> {
   if (langName === 'unknown') return null;
 
-  if (!TreeSitter) {
-    TreeSitter = localRequire('web-tree-sitter') as typeof Parser;
+  if (!runtime) {
+    // 0.27 exports Parser and Language as named exports. The CJS entry has no
+    // Parser.init on the module object itself.
+    runtime = localRequire('web-tree-sitter') as WebTreeSitter;
   }
 
   if (!parserInitPromise) {
-    parserInitPromise = TreeSitter.init();
+    parserInitPromise = runtime.Parser.init();
   }
   await parserInitPromise;
 
   if (!languageCache.has(langName)) {
     try {
-      const wasmPath = localRequire.resolve(`tree-sitter-wasms/out/tree-sitter-${langName}.wasm`);
-      const lang = await TreeSitter.Language.load(wasmPath);
+      // The bundled C# grammar uses csharp in its filename.
+      const wasmLanguage = langName === 'c_sharp' ? 'csharp' : langName;
+      const wasmPath = localRequire.resolve(`#grammars/tree-sitter-${wasmLanguage}.wasm`);
+      const lang = await runtime.Language.load(wasmPath);
       languageCache.set(langName, lang);
     } catch (e) {
       console.error(`Failed to load tree-sitter language: ${langName}`, e);
@@ -50,12 +56,12 @@ async function getParser(langName: string): Promise<Parser | null> {
     }
   }
 
-  // Construct a FRESH parser per call. The WASM runtime (TreeSitter.init) and the
+  // Construct a FRESH parser per call. The WASM runtime (Parser.init) and the
   // compiled Language objects stay cached/shared, but the Parser wrapper must not
   // be shared: concurrent indexFile() calls (the daemon batches parses via
   // Promise.all) would otherwise race on setLanguage()/parse() of one mutable
   // instance and parse files with the wrong grammar. The wrapper is cheap.
-  const parser = new TreeSitter();
+  const parser = new runtime.Parser();
   parser.setLanguage(languageCache.get(langName)!);
   return parser;
 }
@@ -113,7 +119,7 @@ function symbolKindForNode(nodeType: string): CodeSymbol['kind'] {
   return 'function';
 }
 
-function extractDocstring(node: Parser.SyntaxNode, isExport: boolean): string | undefined {
+function extractDocstring(node: SyntaxNode, isExport: boolean): string | undefined {
   const target = isExport ? node.parent : node;
   let prev = target?.previousSibling;
 
@@ -153,7 +159,7 @@ function extractDocstring(node: Parser.SyntaxNode, isExport: boolean): string | 
 }
 
 /** Extract module/path targets from an import AST node. */
-function extractImportTargets(node: Parser.SyntaxNode): string[] {
+function extractImportTargets(node: SyntaxNode): string[] {
   const targets: string[] = [];
   const seen = new Set<string>();
 
@@ -165,7 +171,7 @@ function extractImportTargets(node: Parser.SyntaxNode): string[] {
     targets.push(cleaned);
   }
 
-  function walk(n: Parser.SyntaxNode | null) {
+  function walk(n: SyntaxNode | null) {
     if (!n) return;
     // JS/TS: string after `from` or bare `import 'x'`
     if (n.type === 'string' || n.type === 'string_fragment') {
@@ -232,7 +238,7 @@ function extractImportTargets(node: Parser.SyntaxNode): string[] {
 
   // For JS/TS import { Foo } from './bar' — also note PascalCase imported bindings
   if (node.type === 'import_statement' || node.type === 'import_declaration') {
-    const collectIds = (n: Parser.SyntaxNode | null) => {
+    const collectIds = (n: SyntaxNode | null) => {
       if (!n) return;
       if (n.type === 'identifier') {
         const t = n.text;
@@ -263,11 +269,12 @@ export async function parseCode(filePath: string, rawContent: string): Promise<P
     return { filePath, language, symbols, imports, rawContent };
   }
 
-  parser.reset();
-  const tree = parser.parse(rawContent);
-
+  let tree: Tree | null = null;
   try {
-    function traverse(node: Parser.SyntaxNode, parentName?: string, insideFunction = false) {
+    tree = parser.parse(rawContent);
+    if (!tree) return { filePath, language, symbols, imports, rawContent };
+
+    function traverse(node: SyntaxNode, parentName?: string, insideFunction = false) {
       let currentParent = parentName;
 
       if (IMPORT_TYPES.has(node.type)) {
@@ -289,7 +296,7 @@ export async function parseCode(filePath: string, rawContent: string): Promise<P
           }
         }
         if (language === 'go') {
-          const collectPaths = (part: Parser.SyntaxNode) => {
+          const collectPaths = (part: SyntaxNode) => {
             if (['interpreted_string_literal', 'raw_string_literal'].includes(part.type)) {
               importSpecifiers.push(part.text.slice(1, -1));
               return;
@@ -473,12 +480,8 @@ export async function parseCode(filePath: string, rawContent: string): Promise<P
 
     traverse(tree.rootNode);
   } finally {
-    // Free WASM tree memory (B13)
-    try {
-      tree.delete();
-    } catch {
-      // ignore if delete unsupported
-    }
+    tree?.delete();
+    parser.delete();
   }
 
   return {

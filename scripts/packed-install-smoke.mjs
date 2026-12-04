@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const archive = path.resolve(process.argv[2]);
 const output = process.argv[3] && path.resolve(process.argv[3]);
@@ -108,6 +109,35 @@ try {
     ...(process.platform === 'win32' ? [] : ['lib']),
     'node_modules/@siddharthakatiyar/contextos'
   );
+  const parserUrl = pathToFileURL(path.join(packageRoot, 'dist/src/core/parser/code-parser.js'));
+  run([
+    '--input-type=module',
+    '--eval',
+    `
+      import assert from 'node:assert/strict';
+      const { parseCode } = await import(process.argv[1]);
+      const fixtures = {
+        'example.ts': 'export function example() {}',
+        'example.tsx': 'export function Example() { return <main />; }',
+        'example.py': 'def example():\\n    return 1\\n',
+        'example.c': 'int example(void) { return 1; }',
+        'example.cpp': 'int example() { return 1; }',
+        'example.cs': 'class Example { int Sample() { return 1; } }',
+        'example.go': 'package sample\\nfunc Example() {}',
+        'example.java': 'class Example { int sample() { return 1; } }',
+        'example.kt': 'fun example(): Int { return 1 }',
+        'example.rb': 'def example\\n  1\\nend\\n',
+        'example.rs': 'fn example() -> i32 { 1 }',
+        'example.swift': 'func example() -> Int { return 1 }'
+      };
+      for (const [file, source] of Object.entries(fixtures)) {
+        const parsed = await parseCode(file, source);
+        assert.ok(Array.isArray(parsed.importReferences), 'Grammar unavailable for ' + file);
+      }
+    `,
+    parserUrl.href
+  ]);
+  checks.push('installed parser loads all 12 bundled grammars');
   const cli = path.join(packageRoot, 'dist/bin/contextos.js');
   const command = (args) => run([cli, ...args]);
   const json = (args) => JSON.parse(command(args));
