@@ -5,6 +5,7 @@ import {
   checkCatalog,
   checkTool,
   flattenSchema,
+  flattenOptionsFor,
   flattenTool,
   toProviderTools,
   type ProviderId,
@@ -17,7 +18,7 @@ const load = async (legacy: boolean) => (await workspaceToolCatalog(legacy)).too
 // fails here; fix the tool's schema (or, for a deliberate exception, discuss it in review).
 const RAW_CLEAN: ProviderId[] = ['anthropic', 'openai', 'xai'];
 // Providers the flat variant must satisfy completely.
-const FLAT_CLEAN: ProviderId[] = ['anthropic', 'openai', 'xai', 'gemini'];
+const FLAT_CLEAN: ProviderId[] = ['anthropic', 'openai', 'xai'];
 // Strict modes are validated, not generated: they need every property required and closed objects,
 // which no flat variant adds. The rule kinds the catalog is known to hit are pinned so that a new
 // kind of violation (for example a `oneOf`) fails, while ordinary new tools do not.
@@ -54,7 +55,19 @@ describe.each([false, true])('tool-schema compatibility (legacy=%s)', (legacy) =
   });
 
   it.each(FLAT_CLEAN)('flat catalog satisfies %s', async (provider) => {
-    expect(checkCatalog((await load(legacy)).map(flattenTool), provider)).toEqual([]);
+    expect(
+      checkCatalog(
+        (await load(legacy)).map((t) => flattenTool(t, flattenOptionsFor(provider))),
+        provider
+      )
+    ).toEqual([]);
+  });
+
+  it('flat catalog for gemini only reports the required free-form map of ctx_link', async () => {
+    const flat = (await load(legacy)).map((t) => flattenTool(t, flattenOptionsFor('gemini')));
+    expect(checkCatalog(flat, 'gemini').map((v) => `${v.tool}${v.path}:${v.rule}`)).toEqual([
+      'ctx_link/properties/expected_generations:object-needs-properties'
+    ]);
   });
 
   it.each(Object.keys(STRICT_KNOWN_RULES))(
@@ -62,16 +75,19 @@ describe.each([false, true])('tool-schema compatibility (legacy=%s)', (legacy) =
     async (p) => {
       const tools = await load(legacy);
       const known = new Set(STRICT_KNOWN_RULES[p]);
-      const unexpected = rules(tools.map(flattenTool), p as ProviderId).filter(
-        (r) => !known.has(r)
-      );
+      const unexpected = rules(
+        tools.map((t) => flattenTool(t)),
+        p as ProviderId
+      ).filter((r) => !known.has(r));
       expect(unexpected).toEqual([]);
       expect(rules(tools, p as ProviderId).filter((r) => !known.has(r))).toEqual([]);
     }
   );
 
   it('flat output has no unions, additionalProperties, $ref or formats', async () => {
-    const text = JSON.stringify((await load(legacy)).map(flattenTool).map((t) => t.inputSchema));
+    const text = JSON.stringify(
+      (await load(legacy)).map((t) => flattenTool(t)).map((t) => t.inputSchema)
+    );
     for (const banned of ['anyOf', 'oneOf', 'additionalProperties', '$ref', '$schema', '"format"'])
       expect(text).not.toContain(banned);
   });
@@ -81,7 +97,7 @@ describe('default catalog is untouched', () => {
   it('flattening copies instead of mutating the catalog', async () => {
     const tools = await load(true);
     const before = JSON.stringify(tools);
-    tools.map(flattenTool);
+    tools.map((t) => flattenTool(t));
     toProviderTools(tools, 'gemini', { flat: true });
     expect(JSON.stringify(tools)).toBe(before);
     expect(before).toContain('additionalProperties');
@@ -159,6 +175,33 @@ describe('flattenSchema', () => {
     expect(String(flat.properties.gens.description)).toContain('values are integer >= 0');
     expect(flat.properties.mail).toEqual({ type: 'string' });
     expect(JSON.stringify(flat)).not.toContain('$schema');
+  });
+  it('flags empty objects for gemini and omits optional free-form maps in its flat variant', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        a: { type: 'string' },
+        map: { type: 'object', additionalProperties: { type: 'integer' } }
+      },
+      additionalProperties: false
+    };
+    const t: ToolLike = { name: 'x', description: 'd', inputSchema: schema };
+    expect(checkTool(t, 'gemini').some((v) => v.rule === 'object-needs-properties')).toBe(true);
+    const flat = flattenTool(t, flattenOptionsFor('gemini'));
+    expect(checkTool(flat, 'gemini')).toEqual([]);
+    expect(Object.keys((flat.inputSchema as { properties: object }).properties)).toEqual(['a']);
+    const req = flattenTool(
+      { ...t, inputSchema: { ...schema, required: ['map'] } },
+      flattenOptionsFor('gemini')
+    );
+    expect(checkTool(req, 'gemini').some((v) => v.rule === 'object-needs-properties')).toBe(true);
+  });
+  it('relaxes constraint keywords (documented), it does not only narrow', () => {
+    const flat = flattenSchema({
+      type: 'object',
+      properties: { n: { type: 'number', exclusiveMinimum: 0 } }
+    }) as { properties: { n: Record<string, unknown> } };
+    expect(flat.properties.n).toEqual({ type: 'number' });
   });
   it('inlines local $ref and cuts recursion', () => {
     const flat = flattenSchema({

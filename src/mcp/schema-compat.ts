@@ -3,9 +3,13 @@
  *
  * `checkTool` / `checkCatalog` validate tool definitions against the documented subset of JSON
  * Schema each provider accepts (rules and sources: docs/TOOL_SCHEMA_COMPATIBILITY.md).
- * `flattenSchema` produces an opt-in "flat" variant. It only ever narrows a schema (drops unions,
- * `additionalProperties`, `$ref`, formats), so a call that is valid against the flat variant is
- * valid against the real tool. The MCP server's own output is never changed by this module.
+ * `flattenSchema` produces an opt-in "flat" variant. It NARROWS unions (keeps one branch) but
+ * RELAXES constraint keywords it cannot express (value-schema `additionalProperties`,
+ * `exclusiveMinimum`/`exclusiveMaximum`, `multipleOf`, `format`, `propertyNames`,
+ * `patternProperties`, `allOf`, `not`, `if`/`then`/`else`), so it is neither a subset nor a
+ * superset of the real schema. The server still validates the real schema: a call that is valid
+ * against the flat variant can be rejected at runtime with a normal validation error. The MCP
+ * server's own output is never changed by this module.
  */
 
 export const PROVIDER_IDS = [
@@ -45,6 +49,8 @@ interface Profile {
   allowedOnly?: ReadonlySet<string>;
   /** `type: [..]` arrays are rejected. */
   rejectTypeArrays?: boolean;
+  /** Non-root `object` schemas must have non-empty `properties` (Gemini). */
+  objectNeedsProperties?: boolean;
   /** Strict mode: every object must have `additionalProperties: false`. */
   closedObjects?: boolean;
   /** Strict mode: every declared property must be listed in `required`. */
@@ -158,7 +164,8 @@ export const PROFILES: Record<ProviderId, Profile> = {
       'example',
       'propertyOrdering'
     ),
-    rejectTypeArrays: true
+    rejectTypeArrays: true,
+    objectNeedsProperties: true
   },
   deepseek: {
     label: 'DeepSeek (strict mode, beta)',
@@ -240,6 +247,17 @@ export function checkTool(tool: ToolLike, provider: ProviderId): Violation[] {
       p.allowedOnly
     )
       add(here, 'keyword:$ref', `\`$ref\`/\`$defs\` are not part of the ${p.label} schema subset.`);
+    if (
+      p.objectNeedsProperties &&
+      path !== '' &&
+      typeOf(n).includes('object') &&
+      !(isObj(n.properties) && Object.keys(n.properties).length > 0)
+    )
+      add(
+        here,
+        'object-needs-properties',
+        'An object schema needs non-empty `properties` (Gemini: "properties: should be non-empty for OBJECT type").'
+      );
     if (p.rejectTypeArrays && Array.isArray(n.type))
       add(here, 'type-array', 'Type arrays are not accepted; use a single type (and `nullable`).');
     const isObject = typeOf(n).includes('object') || isObj(n.properties);
@@ -323,8 +341,13 @@ function describeBranch(b: Json): string {
     : t;
 }
 
-function flatten(node: unknown, defs: Json): unknown {
-  if (Array.isArray(node)) return node.map((x) => flatten(x, defs));
+interface FlattenOptions {
+  /** Omit optional object parameters that have no `properties` (free-form maps); see docs. */
+  omitFreeFormObjects?: boolean;
+}
+
+function flatten(node: unknown, defs: Json, opts: FlattenOptions = {}): unknown {
+  if (Array.isArray(node)) return node.map((x) => flatten(x, defs, opts));
   if (!isObj(node)) return node;
   let n: Json = { ...node };
   if (typeof n.$ref === 'string') {
@@ -342,7 +365,7 @@ function flatten(node: unknown, defs: Json): unknown {
     if (!Array.isArray(n[key])) continue;
     const { [key]: branches, ...rest } = n;
     const live = (branches as unknown[])
-      .map((b) => flatten(b, defs))
+      .map((b) => flatten(b, defs, opts))
       .filter((b): b is Json => isObj(b) && !(typeOf(b).length === 1 && typeOf(b)[0] === 'null'));
     if (live.length === 0) {
       n = rest;
@@ -372,7 +395,7 @@ function flatten(node: unknown, defs: Json): unknown {
   for (const key of ['minimum', 'maximum'])
     if (n[key] === SAFE_INT || n[key] === -SAFE_INT) delete n[key];
   if (isObj(n.additionalProperties)) {
-    const value = flatten(n.additionalProperties, defs) as Json;
+    const value = flatten(n.additionalProperties, defs, opts) as Json;
     if (!isObj(n.properties) || Object.keys(n.properties).length === 0) {
       const note = `Flat schema: an object whose keys are strings and whose values are ${describeBranch(value)}${typeof value.minimum === 'number' ? ` >= ${value.minimum}` : ''}.`;
       n.description = [typeof n.description === 'string' ? n.description : '', note]
@@ -398,31 +421,57 @@ function flatten(node: unknown, defs: Json): unknown {
     'else'
   ])
     delete n[key];
-  if (isObj(n.properties))
-    n.properties = Object.fromEntries(
-      Object.entries(n.properties).map(([k, v]) => [k, flatten(v, defs)])
-    );
-  if (n.items !== undefined) n.items = flatten(n.items, defs);
+  if (isObj(n.properties)) {
+    const required = new Set(Array.isArray(n.required) ? (n.required as string[]) : []);
+    const kept: [string, unknown][] = [];
+    const omitted: string[] = [];
+    for (const [k, v] of Object.entries(n.properties)) {
+      const f = flatten(v, defs, opts);
+      if (
+        opts.omitFreeFormObjects &&
+        !required.has(k) &&
+        isObj(f) &&
+        typeOf(f).includes('object') &&
+        !(isObj(f.properties) && Object.keys(f.properties).length > 0)
+      )
+        omitted.push(k);
+      else kept.push([k, f]);
+    }
+    n.properties = Object.fromEntries(kept);
+    if (omitted.length > 0) {
+      const note = `Flat schema: the optional free-form object parameter(s) ${omitted.join(', ')} are not available in this variant.`;
+      n.description = [typeof n.description === 'string' ? n.description : '', note]
+        .filter(Boolean)
+        .join(' ');
+    }
+  }
+  if (n.items !== undefined) n.items = flatten(n.items, defs, opts);
   return n;
 }
 
 /**
  * Flat variant of an input schema: no unions, `additionalProperties`, `$ref`, `$schema` or formats.
- * It narrows the schema (unions keep their simplest non-null branch; key-value objects become
- * plain objects described in the `description`), so anything valid against it is valid against the
- * original tool. Lossy by design; see docs/TOOL_SCHEMA_COMPATIBILITY.md.
+ * Unions are narrowed (the simplest non-null branch is kept); unsupported constraint keywords are
+ * dropped, which relaxes the schema; key-value objects become plain objects described in the
+ * `description`. The server still validates the real schema, so a flat-valid call can be rejected
+ * at runtime. Lossy by design; see docs/TOOL_SCHEMA_COMPATIBILITY.md.
  */
-export function flattenSchema(schema: Json): Json {
+export function flattenSchema(schema: Json, opts: FlattenOptions = {}): Json {
   const defs = {
     ...(isObj(schema.$defs) ? schema.$defs : {}),
     ...(isObj(schema.definitions) ? schema.definitions : {})
   };
-  return flatten(schema, defs) as Json;
+  return flatten(schema, defs, opts) as Json;
 }
 
-export function flattenTool<T extends ToolLike>(tool: T): T {
-  return { ...tool, inputSchema: flattenSchema(tool.inputSchema) };
+export function flattenTool<T extends ToolLike>(tool: T, opts: FlattenOptions = {}): T {
+  return { ...tool, inputSchema: flattenSchema(tool.inputSchema, opts) };
 }
+
+/** Flatten options for a provider (Gemini rejects objects without `properties`). */
+export const flattenOptionsFor = (provider: ProviderId): FlattenOptions => ({
+  omitFreeFormObjects: provider === 'gemini'
+});
 
 export type WireFormat = 'anthropic' | 'openai' | 'gemini';
 const WIRE: Record<ProviderId, WireFormat> = {
@@ -441,7 +490,7 @@ export function toProviderTools(
   provider: ProviderId,
   opts: { flat?: boolean } = {}
 ) {
-  const ts = tools.map((t) => (opts.flat ? flattenTool(t) : t));
+  const ts = tools.map((t) => (opts.flat ? flattenTool(t, flattenOptionsFor(provider)) : t));
   const strict = provider.endsWith('-strict') || provider === 'deepseek';
   switch (WIRE[provider]) {
     case 'anthropic':

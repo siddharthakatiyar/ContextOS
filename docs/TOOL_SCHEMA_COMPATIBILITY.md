@@ -27,24 +27,24 @@ Providers: `anthropic`, `anthropic-strict`, `openai`, `openai-strict`, `gemini`,
 
 ## Results for the current catalog
 
-| Provider                | Raw catalog                                                                                           | With `--flat`                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `anthropic` (non-strict) | passes                                                                                                | passes                                                                              |
-| `openai` (non-strict)    | passes                                                                                                | passes                                                                              |
-| `xai`                    | passes                                                                                                | passes                                                                              |
-| `gemini`                 | fails: `$schema`, `additionalProperties`, `propertyNames`, `exclusiveMinimum`                          | passes                                                                              |
-| `anthropic-strict`       | fails: open objects, numeric and string bounds, `maxItems`, request limits                             | still fails (bounds, open objects, request limits)                                  |
-| `openai-strict`          | fails: optional properties, open objects, `propertyNames`                                              | still fails (optional properties, open objects)                                     |
-| `deepseek` (strict beta) | fails: as OpenAI strict, plus `minLength`/`maxLength`/`maxItems`                                       | still fails                                                                         |
+| Provider                 | Raw catalog                                                                   | With `--flat`                                      |
+| ------------------------ | ----------------------------------------------------------------------------- | -------------------------------------------------- |
+| `anthropic` (non-strict) | passes                                                                        | passes                                             |
+| `openai` (non-strict)    | passes                                                                        | passes                                             |
+| `xai`                    | passes                                                                        | passes                                             |
+| `gemini`                 | fails: `$schema`, `additionalProperties`, `propertyNames`, `exclusiveMinimum` | passes                                             |
+| `anthropic-strict`       | fails: open objects, numeric and string bounds, `maxItems`, request limits    | still fails (bounds, open objects, request limits) |
+| `openai-strict`          | fails: optional properties, open objects, `propertyNames`                     | still fails (optional properties, open objects)    |
+| `deepseek` (strict beta) | fails: as OpenAI strict, plus `minLength`/`maxLength`/`maxItems`              | still fails                                        |
 
 **Strict modes are validated, not generated.** They need every property required (OpenAI, DeepSeek), closed objects, and no key-value objects, which would change what the tools accept. Use non-strict function calling with the flat variant instead. Tools with key-value parameters (`ctx_link`, `ctx_remember`, `ctx_maintain`, `learn_fact`) cannot be expressed in strict mode at all.
 
 ## The flat variant
 
-`--flat` (or `flattenSchema`) rewrites each input schema so it has no unions, `additionalProperties`, `propertyNames`, `$ref`/`$defs`, `$schema`, `format`, `const`, exclusive bounds or `multipleOf`. It only **narrows** the schema, so a call valid against the flat schema is valid against the real tool:
+`--flat` (or `flattenSchema`) rewrites each input schema so it has no unions, `additionalProperties`, `propertyNames`, `$ref`/`$defs`, `$schema`, `format`, `const`, exclusive bounds or `multipleOf`. It **narrows** unions but **relaxes** constraint keywords it cannot express, so the flat schema is neither a subset nor a superset of the real one. The server always validates the real schema: a call that is valid against the flat variant can still be rejected at runtime with a normal validation error. Narrowed: unions. Relaxed (dropped): value-schema `additionalProperties`, `propertyNames`, `patternProperties`, `format`, `exclusiveMinimum`/`exclusiveMaximum`, `multipleOf`, `allOf`, `not`, `if`/`then`/`else`.
 
 - `anyOf` / `oneOf`: `null` branches are dropped; if several branches remain, the simplest scalar branch is kept and the description says what the full tool also accepts (for example "also accepts array of string").
-- Key-value objects (`additionalProperties: {...}`) become plain `{"type": "object"}` and the description states the key and value types. Gemini's own docs do not say whether an `object` without `properties` is accepted; some API versions reject it, so test those four parameters against your target model.
+- Key-value objects (`additionalProperties: {...}`) become plain `{"type": "object"}` and the description states the key and value types. Gemini rejects an `object` without non-empty `properties` ("properties: should be non-empty for OBJECT type"), and `checkTool` flags it (`object-needs-properties`, non-root objects). For Gemini only, the flat variant therefore **omits optional free-form object parameters** (the parent description says which); omitting an optional parameter is always valid for the real tool. A _required_ free-form object cannot be expressed for Gemini and is reported as a violation; today that is only `ctx_link`'s `expected_generations`, so Gemini cannot use `ctx_link` as-is (leave it out of the Gemini tool list).
 - Local `$ref`s are inlined; recursion is cut to a plain object.
 - `±Number.MAX_SAFE_INTEGER` bounds (an artefact of integer schemas) are removed.
 
@@ -74,7 +74,7 @@ Source: [Function calling](https://developers.openai.com/api/docs/guides/functio
 
 Source: [Function calling](https://ai.google.dev/gemini-api/docs/function-calling) ("Only a subset of the OpenAPI schema is supported"), [Schema object](https://ai.google.dev/api/caching#Schema).
 
-- The Schema object lists `type`, `format`, `title`, `description`, `nullable`, `enum`, `items`, `properties`, `required`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `minProperties`, `maxProperties`, `anyOf`, `propertyOrdering`. Anything outside that list is flagged. Type arrays are flagged; use `nullable`.
+- The Schema object lists `type`, `format`, `title`, `description`, `nullable`, `enum`, `items`, `properties`, `required`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `minProperties`, `maxProperties`, `anyOf`, `propertyOrdering`. Anything outside that list is flagged. Type arrays are flagged; use `nullable`. An `object` without non-empty `properties` is flagged (Gemini answers "properties: should be non-empty for OBJECT type"); the root is exempt.
 - Very large or deeply nested schemas may be rejected; the docs advise about 10-20 tools per request. Newer API surfaces accept full JSON Schema (`parametersJsonSchema`); this check targets the `parameters` Schema object.
 
 ### DeepSeek
@@ -93,4 +93,4 @@ Source: [Function calling](https://docs.x.ai/docs/guides/function-calling), [Str
 
 ## Keeping it true
 
-`tests/mcp/schema-compat.test.ts` runs every provider's rules against the generated catalog (standard and legacy). A new tool that breaks a rule the catalog already satisfies for `anthropic`, `openai` or `xai`, or for `gemini` after flattening, fails the test. For the strict profiles it pins the rule kinds the catalog is known to hit, so a new kind of violation (for example a `oneOf`) fails. Provider rules change; re-read the sources above before changing a profile in `src/mcp/schema-compat.ts`.
+`tests/mcp/schema-compat.test.ts` runs every provider's rules against the generated catalog (standard and legacy). A new tool that breaks a rule the catalog already satisfies for `anthropic`, `openai` or `xai`, or for `gemini` after flattening (apart from `ctx_link`'s required map), fails the test. For the strict profiles it pins the rule kinds the catalog is known to hit, so a new kind of violation (for example a `oneOf`) fails. Provider rules change; re-read the sources above before changing a profile in `src/mcp/schema-compat.ts`.

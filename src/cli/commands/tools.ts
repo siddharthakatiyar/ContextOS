@@ -3,6 +3,7 @@ import {
   PROFILES,
   PROVIDER_IDS,
   checkCatalog,
+  flattenOptionsFor,
   flattenTool,
   toProviderTools,
   type ProviderId
@@ -32,7 +33,7 @@ toolsCommand
       description: t.description,
       inputSchema: t.inputSchema as Record<string, unknown>
     }));
-    if (opts.flat) tools = tools.map(flattenTool);
+    if (opts.flat) tools = tools.map((t) => flattenTool(t, flattenOptionsFor(provider)));
     if (opts.check) {
       const violations = checkCatalog(tools, provider);
       process.stdout.write(
