@@ -47,7 +47,7 @@ export function estimateTokens(text: string, fast?: boolean): number {
   const config = loadConfig();
   const calibration = typeof config.tokenCalibration === 'number' ? config.tokenCalibration : 1.0;
 
-  let count = 0;
+  let count: number;
   if (fast) {
     count = heuristicEstimate(text);
   } else {

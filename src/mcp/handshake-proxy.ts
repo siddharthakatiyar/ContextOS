@@ -79,7 +79,8 @@ export async function runHandshakeProxy(): Promise<void> {
       await connection.close();
       if (activeClient === client) backend = undefined;
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}${diagnostic.trim() ? `: ${diagnostic.trim()}` : ''}`
+        `${error instanceof Error ? error.message : String(error)}${diagnostic.trim() ? `: ${diagnostic.trim()}` : ''}`,
+        { cause: error }
       );
     }
   };

@@ -85,7 +85,8 @@ export async function waitForDaemonSocket(
       const remaining = deadline - Date.now();
       if (remaining <= 0)
         throw new Error(
-          `ContextOS daemon did not become ready within ${timeoutMs}ms at ${socketPath}: ${getErrorMessage(lastError)}. Run contextos daemon status and contextos daemon start to diagnose.`
+          `ContextOS daemon did not become ready within ${timeoutMs}ms at ${socketPath}: ${getErrorMessage(lastError)}. Run contextos daemon status and contextos daemon start to diagnose.`,
+          { cause: error }
         );
       await new Promise((resolve) => setTimeout(resolve, Math.min(intervalMs, remaining)));
     }

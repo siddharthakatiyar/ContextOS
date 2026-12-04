@@ -230,7 +230,8 @@ export async function runUpgradeWorkflow(
         await restartOldDaemons();
       } catch (restartError) {
         throw new Error(
-          `${error instanceof Error ? error.message : String(error)} Previous package is intact, but a stopped daemon could not restart: ${restartError instanceof Error ? restartError.message : String(restartError)}`
+          `${error instanceof Error ? error.message : String(error)} Previous package is intact, but a stopped daemon could not restart: ${restartError instanceof Error ? restartError.message : String(restartError)}`,
+          { cause: restartError }
         );
       }
       throw error;
@@ -260,7 +261,7 @@ export async function runUpgradeWorkflow(
       await adapters.rename(plan.packageRoot, failedPackageRoot);
       await adapters.rename(plan.backupPackageRoot, plan.packageRoot);
       if (!(await adapters.verifyCli(plan.packageRoot, plan.currentVersion))) {
-        throw new Error('Restored CLI did not report the previous version.');
+        throw new Error('Restored CLI did not report the previous version.', { cause: error });
       }
       await adapters.remove(failedPackageRoot);
       await restartOldDaemons();
@@ -270,7 +271,8 @@ export async function runUpgradeWorkflow(
       );
     }
     throw new Error(
-      `${error instanceof Error ? error.message : String(error)} The previous package was restored and its daemons restarted.`
+      `${error instanceof Error ? error.message : String(error)} The previous package was restored and its daemons restarted.`,
+      { cause: error }
     );
   }
 }
@@ -823,7 +825,8 @@ function scanPackageProcesses(packageRoot: string): ProcEntry[] {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
       throw new Error(
-        `Could not inspect process ${pid}; refusing to replace package files safely.`
+        `Could not inspect process ${pid}; refusing to replace package files safely.`,
+        { cause: error }
       );
     }
     if (args.length === 0) continue;
@@ -1003,7 +1006,8 @@ async function installSelectedVersion(
       );
     } catch (error) {
       throw new Error(
-        `Could not stage ${targetVersion}; the installed version was left unchanged. ${error instanceof Error ? error.message : String(error)}`
+        `Could not stage ${targetVersion}; the installed version was left unchanged. ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
     const stagedManifest = JSON.parse(
@@ -1266,7 +1270,8 @@ async function upgrade(options: {
       publishedVersions = await fetchPublishedVersions();
     } catch (error) {
       throw new Error(
-        `Could not read published versions from npm; no files were changed. ${error instanceof Error ? error.message : String(error)}`
+        `Could not read published versions from npm; no files were changed. ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
     const targetVersion = selectUpgradeVersion(
@@ -1294,7 +1299,8 @@ async function upgrade(options: {
     published = JSON.parse(run('npm', ['view', PACKAGE_NAME, 'versions', '--json'], 90_000));
   } catch (error) {
     throw new Error(
-      `Could not read published versions from npm; the installed version was left unchanged. ${error instanceof Error ? error.message : String(error)}`
+      `Could not read published versions from npm; the installed version was left unchanged. ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
     );
   }
   if (!Array.isArray(published) || !published.every((item) => typeof item === 'string')) {

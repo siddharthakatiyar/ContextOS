@@ -117,11 +117,13 @@ export function createUpgradeLock(): { token: string; release: () => void } {
       const stale = readLockRecord();
       if (stale && !isProcessAlive(stale.pid)) {
         throw new Error(
-          `A stale ContextOS upgrade lock remains at ${lockPath}. Confirm no upgrade is running, then remove that file and retry.`
+          `A stale ContextOS upgrade lock remains at ${lockPath}. Confirm no upgrade is running, then remove that file and retry.`,
+          { cause: error }
         );
       }
       throw new Error(
-        'Another ContextOS upgrade is already in progress, or its lock is unreadable.'
+        'Another ContextOS upgrade is already in progress, or its lock is unreadable.',
+        { cause: error }
       );
     } else {
       throw error;

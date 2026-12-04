@@ -117,8 +117,6 @@ export class Indexer {
   ): Promise<IndexStats> {
     this.assertCurrent?.();
     const startTime = Date.now();
-    let chunksCreated = 0;
-    let relationshipsFound = 0;
 
     if (!fs.existsSync(filePath)) {
       throw new Error(`File not found: ${filePath}`);
@@ -316,8 +314,8 @@ export class Indexer {
       this.assertCurrent?.();
     });
     persistFile();
-    chunksCreated = chunks.length;
-    relationshipsFound = allRels.length;
+    const chunksCreated = chunks.length;
+    const relationshipsFound = allRels.length;
 
     // Embeddings are retrieval-side only — never block indexing on model failures
     try {

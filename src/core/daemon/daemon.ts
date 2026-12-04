@@ -108,7 +108,9 @@ export class ContextOSDaemon {
         } catch (error) {
           const code = getErrorCode(error);
           if (code === 'EPERM') {
-            throw new Error(`Daemon is already running with PID ${pid} (owned by another user)`);
+            throw new Error(`Daemon is already running with PID ${pid} (owned by another user)`, {
+              cause: error
+            });
           } else if (code !== 'ESRCH') {
             throw error;
           }
