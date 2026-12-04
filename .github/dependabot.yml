@@ -16,6 +16,18 @@ updates:
         update-types:
           - 'minor'
           - 'patch'
+    ignore:
+      # engines is Node >=22.12 and CI tests 22.x and 24.x. A later @types/node
+      # major describes APIs those runtimes do not have. Root is already on 25.x;
+      # ignoring semver-major stops the next jump (26+) without freezing 25.x patches.
+      - dependency-name: '@types/node'
+        update-types:
+          - 'version-update:semver-major'
+      # 0.22 -> 0.27 removed the default export Parser.init()/new Parser() that
+      # src/core/parser/code-parser.ts uses. Keep 0.22.x patches; block 0.x minors.
+      - dependency-name: 'web-tree-sitter'
+        update-types:
+          - 'version-update:semver-minor'
 
   - package-ecosystem: 'github-actions'
     directory: '/'

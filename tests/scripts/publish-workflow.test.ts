@@ -27,7 +27,9 @@ describe('release artifact validation', () => {
     expect(smoke.strategy?.matrix.node).toEqual(['22.x', '24.x']);
     expect(publish.needs).toEqual(['prepare', 'packed-install']);
     for (const job of [smoke, publish]) {
-      expect(job.steps.find((step) => step.uses === 'actions/download-artifact@v4')?.with).toEqual({
+      expect(
+        job.steps.find((step) => step.uses?.startsWith('actions/download-artifact@'))?.with
+      ).toEqual({
         name: 'release-package',
         path: '${{ runner.temp }}/release-package'
       });
