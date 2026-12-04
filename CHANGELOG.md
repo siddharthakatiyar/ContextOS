@@ -19,6 +19,9 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 ### Fixed
 
+- Promote-on-merge no longer loses a task's knowledge when the PR is reviewed for more than 24 hours: expired `task:` records are kept by the expiry sweep and still considered by `contextos task promote` / `task_promote` for 168 hours after expiry (`--expired-grace-hours` narrows it). Expired records stay hidden from normal retrieval.
+- `File Structure` chunk hashes now use the repo-relative path instead of the absolute one, so the same file hashes the same in every checkout and its evidence verifies across checkouts. Existing indexes pick up the new hash when a file is next indexed; evidence on `File Structure` chunks may go stale once (see UPGRADING.md).
+
 - `contextos commit index --force` no longer mutates a live view in place: indexing now builds into a temporary database and renames it over the view only when complete, so an interrupted rebuild leaves the existing view intact. `commit query` and `commit verify` open the view read-only.
 
 ### Added

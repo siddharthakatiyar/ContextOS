@@ -470,11 +470,24 @@ export function listTasks(options: KnowledgeReviewOptions = {}) {
   return [...tasks.values()].sort((a, b) => a.taskId.localeCompare(b.taskId));
 }
 
+/**
+ * Task records expire after 24 hours by default, shorter than many reviews, so promote-on-merge
+ * still considers records that expired up to this long ago. The expiry sweep therefore keeps
+ * expired `task:` records for this grace period (they are already hidden from retrieval and
+ * listings); other expired records are deleted as soon as they expire.
+ */
+export const DEFAULT_EXPIRED_GRACE_HOURS = 168;
+export const EXPIRED_TASK_GRACE_MS = DEFAULT_EXPIRED_GRACE_HOURS * 3_600_000;
+
 export function sweepExpiredKnowledge(options: KnowledgeReviewOptions = {}, now = Date.now()) {
   const ids = withRecords(options, (rows) =>
     rows
       .map((r) => r.record)
-      .filter((r) => r.expiresAt != null && r.expiresAt <= now)
+      .filter(
+        (r) =>
+          r.expiresAt != null &&
+          r.expiresAt <= (r.namespace?.startsWith('task:') ? now - EXPIRED_TASK_GRACE_MS : now)
+      )
       .map((r) => r.id)
   );
   return deleteKnowledge(ids, {
@@ -518,6 +531,12 @@ export function promoteKnowledge(
      * re-captured against the selected view like any other evidence.
      */
     rebind?: Record<string, PromotionRebind>;
+    /**
+     * Also promote records that expired no more than this many milliseconds ago. Only
+     * promote-on-merge sets it (it re-verifies every record); ordinary promotion refuses
+     * expired knowledge.
+     */
+    expiredGraceMs?: number;
   } = {}
 ) {
   if (!['project', 'group'].includes(to))
@@ -543,7 +562,7 @@ export function promoteKnowledge(
           throw new Error(`Knowledge not found in selected scope: ${id}`);
       const plans = selected.map((row) => {
         const r = row.record;
-        if (r.expiresAt != null && r.expiresAt <= Date.now())
+        if (r.expiresAt != null && r.expiresAt <= Date.now() - (options.expiredGraceMs ?? 0))
           throw new Error('Expired knowledge cannot be promoted.');
         if (r.status !== 'verified' && !(r.status === 'proposed' && options.accept))
           throw new Error('Promotion requires verified status or proposed status with --accept.');

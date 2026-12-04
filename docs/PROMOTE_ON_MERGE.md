@@ -13,7 +13,7 @@ contextos task promote <task-id> --merge-commit <rev> --json
 ## What it does
 
 1. Resolves `--merge-commit` to a full SHA and finds the **target view**: the registered, ready view of the project whose `HEAD` is exactly that commit. Several matches need `--scope view:<id>`; none is an error that says to check the commit out and index it.
-2. For each fact and link of the task, re-checks every piece of evidence in the target view: the same file path must exist there and hold a chunk with the same chunk hash (and the same section and symbol when several chunks in a file share a hash). It then captures fresh evidence from the target view.
+2. For each fact and link of the task, re-checks every piece of evidence in the target view: the same file path must exist there and hold a chunk with the same chunk hash (hashes of the `File Structure` summary chunk use the repo-relative path, so they match across checkouts once the file has been indexed by a version that includes this change) (and the same section and symbol when several chunks in a file share a hash). It then captures fresh evidence from the target view.
 3. Promotes what verifies: namespace `project`, scope `project`, status `verified`, no expiry, evidence re-anchored on the target view (link endpoints too). `taskId`, `author` and `model` are kept.
 4. Reports the rest. Nothing is deleted: dropped records stay in the task namespace, where they expire or can be rolled back.
 
@@ -25,10 +25,14 @@ The report lists `promoted`, `dropped` (with a reason), `skipped` and a count of
 | `content changed`                                                                         | The file exists but no chunk has the evidence's hash (the code the claim rests on changed).           |
 | `ambiguous evidence`                                                                      | Several chunks match and the section/symbol does not pick one.                                        |
 | `evidence view unavailable`, `evidence outside target project`, `evidence not verifiable` | The task view is gone, belongs to another project, or the target view could not capture the evidence. |
-| `stale`, `expired`                                                                        | Already stale, or past its expiry (task records expire after 24 hours by default; merge sooner).      |
+| `stale`, `expired`                                                                        | Already stale, or expired longer ago than the grace window (see [Task expiry](#task-expiry)).      |
 | `conflicts with existing knowledge`, `promotion refused`                                  | An equal project record exists, or `promoteKnowledge` refused it.                                     |
 
 Skipped, never touched: `user` decisions, group-scope records ("needs a human") and non-graph records (legacy facts, session notes).
+
+## Task expiry
+
+Task records expire 24 hours after they are written by default (`knowledge.sessionTtlHours`), which is often shorter than a review. Expired records are hidden from retrieval and listings immediately, but promote-on-merge still considers records that expired up to **7 days (168 hours)** ago: every record is re-verified against the merge commit anyway, and a promoted record gets no expiry. To match, the expiry sweep keeps expired `task:` records for the same 168 hours before deleting them (other expired records are deleted as before). Older records are dropped as `expired`. `contextos task promote --expired-grace-hours <n>` (or `expiredGraceHours` in the API) narrows the window; `0` restores strict behaviour, and values above 168 add nothing because the sweep has deleted those records. To keep records visible to retrieval for longer, raise `knowledge.sessionTtlHours`.
 
 ## Safety rules
 

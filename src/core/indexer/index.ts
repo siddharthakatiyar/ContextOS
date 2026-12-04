@@ -253,7 +253,8 @@ export class Indexer {
       layer,
       workspaceName,
       maxChunkTokens: config.maxChunkTokens,
-      maxSymbolChunkTokens: config.maxSymbolChunkTokens
+      maxSymbolChunkTokens: config.maxSymbolChunkTokens,
+      rootDir: this.rootDir
     };
     const ext = path.extname(filePath).toLowerCase();
     const isMarkdown = ext === '.md';

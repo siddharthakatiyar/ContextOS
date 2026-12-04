@@ -1,10 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFixtureGroup } from '../helpers/create-fixture-group.js';
 import { GraphStore } from '../../src/core/knowledge/graph-store.js';
-import { deleteByTask, listKnowledge } from '../../src/core/knowledge/review.js';
+import {
+  deleteByTask,
+  listKnowledge,
+  sweepExpiredKnowledge
+} from '../../src/core/knowledge/review.js';
 import { promoteOnMerge } from '../../src/core/knowledge/promote-on-merge.js';
 import taskPromote from '../../src/core/maintenance/actions/task-promote.js';
 import { WorkspaceRuntime } from '../../src/core/workspace/runtime.js';
@@ -201,6 +206,49 @@ describe('promote-on-merge', () => {
       await t.cleanup();
     }
   }, 60_000);
+
+  it('promotes records that expired within the grace window, never beyond it', async () => {
+    const t = await setup();
+    try {
+      const day = 24 * 3_600_000;
+      const setExpiry = (id: string, at: number) => {
+        const handle = new Database(path.join(t.f.registry.home, 'graph.db'));
+        try {
+          for (const table of ['verified_facts', 'verified_links'])
+            handle.prepare(`UPDATE ${table} SET expires_at=? WHERE id=?`).run(at, id);
+        } finally {
+          handle.close();
+        }
+      };
+      setExpiry(t.facts.keep.id, Date.now() - 2 * day); // expired 2 days ago: inside the window
+      setExpiry(t.links.keep.id, Date.now() - 30 * day); // expired 30 days ago: outside it
+
+      // Expired records stay out of normal retrieval and listings.
+      expect(
+        listKnowledge({ scope: t.project(), home: t.f.registry.home }).map((r) => r.id)
+      ).not.toContain(t.facts.keep.id);
+
+      // A zero window restores the strict behaviour.
+      const strict = promoteOnMerge(t.options({ dryRun: true, expiredGraceHours: 0 }));
+      expect(strict.promoted).toEqual([]);
+      const reasons = Object.fromEntries(strict.dropped.map((d) => [d.id, d.reason]));
+      expect(reasons[t.facts.keep.id]).toBe('expired');
+      expect(reasons[t.links.keep.id]).toBe('expired');
+
+      // The expiry sweep keeps expired task records for the grace period, then deletes them.
+      const sweepOptions = { scope: t.project(), home: t.f.registry.home };
+      expect(sweepExpiredKnowledge(sweepOptions).count).toBe(1); // only the 30-day-old link
+      expect(sweepExpiredKnowledge(sweepOptions).count).toBe(0);
+      const report = promoteOnMerge(t.options());
+      expect(report.promoted.map((p) => p.id)).toEqual([t.facts.keep.id]);
+      expect(t.byId(t.links.keep.id)).toBeUndefined();
+      const fact = t.byId(t.facts.keep.id)!;
+      expect(fact).toMatchObject({ namespace: 'project', status: 'verified' });
+      expect(fact.expiresAt ?? null).toBeNull();
+    } finally {
+      await t.cleanup();
+    }
+  }, 90_000);
 
   it('is idempotent', async () => {
     const t = await setup();

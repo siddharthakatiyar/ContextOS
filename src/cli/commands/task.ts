@@ -89,15 +89,33 @@ scope(
       'Commit that merged the task (a registered view must be at it)'
     )
     .option('--dry-run', 'Verify and report without writing')
+    .option(
+      '--expired-grace-hours <n>',
+      'Also consider task records that expired at most n hours ago (default and effective maximum 168; 0 disables)'
+    )
     .option('--yes', 'Apply the promotion (without it the command only previews)')
 ).action(
   (
     id: string,
-    o: { scope?: string; mergeCommit: string; dryRun?: boolean; yes?: boolean; json?: boolean }
+    o: {
+      scope?: string;
+      mergeCommit: string;
+      expiredGraceHours?: string;
+      dryRun?: boolean;
+      yes?: boolean;
+      json?: boolean;
+    }
   ) =>
     run(() => {
       const apply = Boolean(o.yes) && !o.dryRun;
-      const base = { taskId: id, mergeCommit: o.mergeCommit, scope: reviewScope(o.scope) };
+      const base = {
+        taskId: id,
+        mergeCommit: o.mergeCommit,
+        scope: reviewScope(o.scope),
+        ...(o.expiredGraceHours !== undefined
+          ? { expiredGraceHours: Number(o.expiredGraceHours) }
+          : {})
+      };
       const preview = promoteOnMerge({ ...base, dryRun: true });
       const report = apply
         ? promoteOnMerge({ ...base, expectedIds: preview.promoted.map((p) => p.id) })

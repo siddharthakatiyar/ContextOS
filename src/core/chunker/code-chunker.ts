@@ -341,7 +341,11 @@ export function chunkCode(doc: ParsedCodeDocument, options: ChunkCreationOptions
   );
   const summaryContent = meaningful.map((s) => `- [${s.kind}] ${s.name}`).join('\n');
   if (summaryContent.trim().length > 0) {
-    const storedContent = `File: ${doc.filePath}\nLanguage: ${doc.language}\n\nSymbols:\n${summaryContent}`;
+    // Repo-relative (POSIX) so the hash does not depend on where the checkout lives.
+    const displayPath = options.rootDir
+      ? path.relative(options.rootDir, doc.filePath).split(path.sep).join('/')
+      : doc.filePath;
+    const storedContent = `File: ${displayPath}\nLanguage: ${doc.language}\n\nSymbols:\n${summaryContent}`;
     const summaryHashVal = hashContent(storedContent);
     const id = stableChunkId(doc.filePath, uniqueIdKey('File Summary'));
 
