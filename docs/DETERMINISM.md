@@ -32,6 +32,7 @@ The guarantee does **not** cover:
 - **A changed index or knowledge state.** Editing files, reindexing, saving or forgetting knowledge, a changed `HEAD`, or knowledge that expires between two calls changes the answer. That is the purpose of the tools.
 - **IDs minted per installation.** Project, view and worktree IDs (and therefore the `contextos:<view>:chunk:<id>` references in results) are generated when a project is registered. Two machines that registered the same repository get different IDs, so their bytes differ even for the same commit. Within one state directory they are stable across restarts.
 - **Embedding fusion.** Embedding retrieval is off by default. When enabled (`embeddingsRetrieval`), results depend on the local ONNX model and are not guaranteed bit-identical across CPUs or runtime builds.
+- **Model hints.** The same `model` hint (or `tokenBudget.model`) gives the same bytes, but different hints can pack differently by design. See [TOKEN_BUDGETS.md](TOKEN_BUDGETS.md).
 - **Tokenizer fallback.** Token budgets use `gpt-tokenizer` when it loads and a heuristic otherwise, so a host where the tokenizer fails to load can pack differently.
 - **Partial results.** If a view is unavailable, the response is marked `partial` and names the unavailable sources.
 - **Absolute paths.** Some results include the checkout's absolute path. Different checkout locations produce different bytes.

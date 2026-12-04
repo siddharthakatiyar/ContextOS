@@ -2,10 +2,11 @@ import { WorkspaceRegistry, type ScopeSelectors } from '../../core/workspace/reg
 import { WorkspaceRuntime } from '../../core/workspace/runtime.js';
 import { retrieveWorkspace } from '../../core/workspace/retrieval.js';
 import { compile } from '../../core/compiler/index.js';
+import { effectiveModel, resolveTokenProfile, withTokenProfile } from '../../utils/token-model.js';
 
 export async function workspaceQuery(
   prompt: string,
-  opts: ScopeSelectors & { json?: boolean; explain?: boolean; maxTokens?: string }
+  opts: ScopeSelectors & { json?: boolean; explain?: boolean; maxTokens?: string; model?: string }
 ): Promise<void> {
   const registry = new WorkspaceRegistry();
   const runtime = new WorkspaceRuntime(registry);
@@ -22,13 +23,18 @@ export async function workspaceQuery(
     const budget = opts.maxTokens ? Number(opts.maxTokens) : responseConfig.maxTokenBudget;
     if (!Number.isInteger(budget) || budget <= 0 || budget > 8000)
       throw new Error('--max-tokens must be an integer between 1 and 8000');
-    const compiled = compile(result, {
-      maxTokens: budget,
-      maxExactTokens: opts.maxTokens ? budget : Math.min(responseConfig.maxExactTokenBudget, 8000),
-      framingReserve: responseConfig.framingReserve,
-      sentRegistry: null,
-      explain
-    });
+    const profile = resolveTokenProfile(effectiveModel(opts.model, responseConfig.tokenBudget));
+    const compiled = withTokenProfile(profile, () =>
+      compile(result, {
+        maxTokens: budget,
+        maxExactTokens: opts.maxTokens
+          ? budget
+          : Math.min(responseConfig.maxExactTokenBudget, 8000),
+        framingReserve: responseConfig.framingReserve,
+        sentRegistry: null,
+        explain
+      })
+    );
     const omittedRepositories = scope.sources
       .filter((source) => !compiled.output.includes(source.name + '/'))
       .map((source) => source.name);

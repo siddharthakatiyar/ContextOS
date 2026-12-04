@@ -12,6 +12,7 @@ export const queryCommand = new Command('query')
   .option('--workspace <name>', 'Alias for --group')
   .option('--all-repos', 'Search all members of the default group')
   .option('--max-tokens <number>', 'Compiled context token budget')
+  .option('--model <name>', 'Model hint (claude-*, gpt-*, gemini-*, ...) for token budgeting')
   .option('--json', 'Output results in JSON format')
   .option('--explain', 'Show retrieval ranking provenance and compilation choices')
   .action(
@@ -29,6 +30,7 @@ export const queryCommand = new Command('query')
         workspace?: string;
         allRepos?: boolean;
         maxTokens?: string;
+        model?: string;
       }
     ) => {
       const { workspaceQuery } = await import('./workspace-query.js');

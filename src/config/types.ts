@@ -67,6 +67,12 @@ export interface ContextOSConfig {
   deterministicOutput: boolean;
   legacyTools: boolean;
   tokenCalibration: number;
+  /**
+   * Optional default model hint (e.g. `claude-*`, `gpt-*`, `gemini-*`) used to measure token
+   * budgets for that model family. A per-call `model` overrides it. Unknown values keep the
+   * default counting.
+   */
+  tokenBudget?: { model?: string };
   framingReserve: number;
   adaptiveResponse: boolean;
   /**
@@ -129,6 +135,10 @@ export const configJsonSchema = z
     deterministicOutput: z.boolean().optional(),
     legacyTools: z.boolean().optional(),
     tokenCalibration: z.number().positive().optional(),
+    tokenBudget: z
+      .object({ model: z.string().min(1).max(128).optional() })
+      .partial()
+      .optional(),
     framingReserve: z.number().nonnegative().optional(),
     adaptiveResponse: z.boolean().optional(),
     execAllowRepoScripts: z.boolean().optional(),

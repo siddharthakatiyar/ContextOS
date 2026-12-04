@@ -105,6 +105,13 @@ indexing:
           per-call <code>get_context</code> <code>max_tokens</code> accepts up to <code>8000</code>.
         </li>
         <li>
+          <code>tokenBudget.model</code> (string, experimental): default model hint (
+          <code>claude-*</code>, <code>gpt-*</code>, <code>gemini-*</code>, <code>deepseek-*</code>,{' '}
+          <code>grok-*</code>) used to measure token budgets. A per-call <code>model</code>{' '}
+          overrides it; unknown values use the default counting. See{' '}
+          <code>docs/TOKEN_BUDGETS.md</code>.
+        </li>
+        <li>
           <code>maxRetrievalResults</code> (number): cap on scored chunks before compile. Default{' '}
           <code>25</code>.
         </li>

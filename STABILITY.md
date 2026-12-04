@@ -32,6 +32,7 @@ New surfaces start experimental, per [`rfcs/README.md`](rfcs/README.md): they ar
 
 - **Project identity and linking (RFC 0001):** `contextos project identity`, `project identity set|unset`, `project link`, `project unlink`, `--link` on `init` and `project add`, `project remove --purge --force`, `import --by-identity`, the `projectIdentity` export field, cross-clone visibility of project `user` decisions, and the `identity.autoLink` and `identity.remote` configuration keys. The additive `identity` field of `ctx_scope` follows the same stability.
 - **Agent-managed groups:** the `ctx_maintain` `group_assign` action (`args: {group, add?, remove?}`) and its preview and result fields.
+- **Per-model token budgets:** the optional `model` argument of `get_context`, `contextos query --model`, the `tokenBudget.model` configuration key, and the per-family margins in [`docs/TOKEN_BUDGETS.md`](docs/TOKEN_BUDGETS.md). Margins may be tuned in minor releases.
 - **Byte-stable output:** the `deterministicOutput` configuration key and the guarantee described in [`docs/DETERMINISM.md`](docs/DETERMINISM.md).
 
 ## Deprecation policy

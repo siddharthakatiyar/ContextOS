@@ -3,7 +3,7 @@ import path from 'path';
 import { ParsedCodeDocument, CodeSymbol } from '../parser/types.js';
 import { Chunk } from '../storage/types.js';
 import { ChunkCreationOptions } from './types.js';
-import { estimateTokens } from '../../utils/tokens.js';
+import { estimateIndexTokens } from '../../utils/tokens.js';
 import { loadConfig } from '../../config/index.js';
 import { hashContent } from '../../utils/hash.js';
 import { extractKeywords } from './index.js';
@@ -167,7 +167,7 @@ export function segmentLargeSymbol(
       continue;
     }
 
-    const tok = estimateTokens(buf.join('\n'));
+    const tok = estimateIndexTokens(buf.join('\n'));
     const atBoundary =
       buf.length > 0 &&
       tok >= Math.floor(targetTokens * 0.55) &&
@@ -192,7 +192,7 @@ export function segmentLargeSymbol(
   // Merge a trailing tiny segment into the previous one
   if (segments.length >= 2) {
     const last = segments[segments.length - 1];
-    if (estimateTokens(last.content) < 80) {
+    if (estimateIndexTokens(last.content) < 80) {
       const prev = segments[segments.length - 2];
       prev.content = prev.content + '\n' + last.content;
       prev.endLine = last.endLine;
@@ -212,7 +212,7 @@ function createSegmentChunks(
   stem: string,
   maxSymbolTokens: number
 ): Chunk[] {
-  const bodyTokens = estimateTokens(symbol.body);
+  const bodyTokens = estimateIndexTokens(symbol.body);
   if (bodyTokens <= maxSymbolTokens) return [];
   if (symbol.kind !== 'function' && symbol.kind !== 'method') return [];
 
@@ -239,7 +239,7 @@ function createSegmentChunks(
       keywords: Array.from(new Set(keywords)).join(', '),
       hash: contentHashVal,
       importance: options.importance ?? 5,
-      tokenCount: estimateTokens(seg.content),
+      tokenCount: estimateIndexTokens(seg.content),
       fileType: 'code' as const,
       language,
       symbolName: null,
@@ -362,7 +362,7 @@ export function chunkCode(doc: ParsedCodeDocument, options: ChunkCreationOptions
       ).join(', '),
       hash: summaryHashVal,
       importance: options.importance ?? 5,
-      tokenCount: estimateTokens(storedContent),
+      tokenCount: estimateIndexTokens(storedContent),
       fileType: 'code',
       language: doc.language,
       parentSymbol: null,
@@ -392,7 +392,7 @@ export function chunkCode(doc: ParsedCodeDocument, options: ChunkCreationOptions
       keywords: extractKeywords(body, path.basename(doc.filePath)).join(', '),
       hash: contentHashVal,
       importance: options.importance ?? 5,
-      tokenCount: estimateTokens(body),
+      tokenCount: estimateIndexTokens(body),
       fileType: 'code',
       language: doc.language,
       symbolName: path.basename(doc.filePath),
@@ -438,7 +438,7 @@ function createCodeChunk(
     keywords: Array.from(new Set(keywords)).join(', '),
     hash: contentHashVal,
     importance: options.importance ?? 5,
-    tokenCount: estimateTokens(symbol.body),
+    tokenCount: estimateIndexTokens(symbol.body),
     fileType: 'code',
     language,
     symbolName: symbol.name,

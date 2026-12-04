@@ -4,7 +4,7 @@ import type { InfraDocument } from '../parser/infra-parser.js';
 import type { Chunk } from '../storage/types.js';
 import type { ChunkCreationOptions } from './types.js';
 import { hashContent } from '../../utils/hash.js';
-import { estimateTokens } from '../../utils/tokens.js';
+import { estimateIndexTokens } from '../../utils/tokens.js';
 
 /** Only accepts sanitized structural documents; no raw source fallback or file-summary chunk. */
 export function chunkInfra(
@@ -24,7 +24,7 @@ export function chunkInfra(
     keywords: `${doc.kind}, ${section.name}`,
     hash: hashContent(section.content),
     importance: options.importance ?? 5,
-    tokenCount: estimateTokens(section.content),
+    tokenCount: estimateIndexTokens(section.content),
     fileType: 'config',
     language: doc.kind,
     symbolName: section.name,

@@ -1,9 +1,9 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { encode } from 'gpt-tokenizer';
+import { activeTokenProfile, countForProfile } from '../utils/token-model.js';
 
 /** Count the complete tool result, including structured data and its token counter. */
 export function responseTokens(result: CallToolResult): number {
-  return encode(JSON.stringify(result)).length;
+  return countForProfile(JSON.stringify(result), activeTokenProfile()) ?? 0;
 }
 
 /** Bound both representations together. Never return unbudgeted scope/catalog metadata. */
