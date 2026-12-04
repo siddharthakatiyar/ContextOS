@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { canonicalize, canonicalStringify } from '../../utils/canonical-json.js';
 import { getContextOSHome } from '../../core/storage/database.js';
 import { loadConfig } from '../../config/index.js';
 import { resolveKnowledgeWriteContext } from '../../core/knowledge/write-context.js';
@@ -45,8 +46,8 @@ function objectValue(value: unknown): Record<string, unknown> {
 
 function response(value: Record<string, unknown>, verbose: boolean, isError = false) {
   return {
-    content: verbose ? [{ type: 'text' as const, text: JSON.stringify(value) }] : [],
-    structuredContent: value,
+    content: verbose ? [{ type: 'text' as const, text: canonicalStringify(value) }] : [],
+    structuredContent: canonicalize(value),
     ...(isError ? { isError: true } : {})
   };
 }

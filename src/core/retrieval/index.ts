@@ -342,7 +342,8 @@ export class RetrievalEngine {
 
     // Fetch feedback adjustments if not provided in opts
     let adjustments = opts?.feedbackAdjustments;
-    if (!adjustments && this.primaryChunksRepo) {
+    if (this.config?.deterministicOutput) adjustments = {};
+    else if (!adjustments && this.primaryChunksRepo) {
       adjustments = this.primaryChunksRepo.getFeedbackAdjustments(chunkIds);
     }
 
@@ -418,7 +419,7 @@ export class RetrievalEngine {
           (t) => t.length >= 5 && b.content.toLowerCase().includes(t)
         ).length;
         if (aHits !== bHits) return bHits - aHits;
-        return (b.score || 0) - (a.score || 0);
+        return (b.score || 0) - (a.score || 0) || a.id.localeCompare(b.id);
       })
       .slice(0, 4);
     const segIds = new Set(segs.map((s) => s.id));

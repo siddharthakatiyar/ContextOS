@@ -90,7 +90,11 @@ export async function executeGetContext(
     );
 
   const config = loadConfig();
-  if (config.sentDedupEnabled !== false && result.chunks.length > 0) {
+  if (
+    config.sentDedupEnabled !== false &&
+    !config.deterministicOutput &&
+    result.chunks.length > 0
+  ) {
     const leader = result.chunks[0];
     for (let i = 1; i < result.chunks.length; i++) {
       const c = result.chunks[i];

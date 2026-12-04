@@ -1,4 +1,5 @@
 import { knowledgeEnvironment } from '../../core/knowledge/session-context.js';
+import { canonicalize } from '../../utils/canonical-json.js';
 import { prepareFactForContext } from '../../core/knowledge/presentation.js';
 import {
   compactKnowledgeMetadata,
@@ -226,7 +227,7 @@ export default function register(c: WorkspaceToolContext): void {
               ? compilationBudget
               : Math.min(responseConfig.maxExactTokenBudget, 8000),
           framingReserve: responseConfig.framingReserve,
-          sentRegistry: sent,
+          sentRegistry: responseConfig.deterministicOutput ? null : sent,
           outputFormat: args.output_format,
           // The included IDs also drive the compact hit list, even without inspector output.
           explain: true
@@ -266,7 +267,7 @@ export default function register(c: WorkspaceToolContext): void {
           compiled.output;
         const output: CallToolResult = {
           ...response(text),
-          structuredContent: {
+          structuredContent: canonicalize({
             scope: {
               workspaceId: scope.workspaceId,
               repoIds: scope.repoIds,
@@ -327,7 +328,7 @@ export default function register(c: WorkspaceToolContext): void {
             ...(args.explain
               ? { explanation: result.explanation, compilation: compiled.diagnostics }
               : {})
-          }
+          })
         };
         if (args.max_tokens !== undefined) boundResponse(output, args.max_tokens);
         const expiries = [...result.chunks, ...(result.knowledgeLinks ?? [])].flatMap((r) => {

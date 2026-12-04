@@ -277,7 +277,7 @@ contextos init --link                           # Link a new clone on registrati
 contextos project add <path> --link
 ```
 
-A second clone whose directory name collides with an existing project of the same identity is registered as `<name>-2` (then `-3`, …) and a link hint is printed; an explicit `--name` collision or a collision with an unrelated project is still an error. `identity.autoLink` (global config only, default `false`) links matching clones automatically; `identity.remote` (global or per-project config, default `origin`) selects the remote. Both are ignored, with a warning, in a repository's own `.contextos/config.json`. 
+A second clone whose directory name collides with an existing project of the same identity is registered as `<name>-2` (then `-3`, …) and a link hint is printed; an explicit `--name` collision or a collision with an unrelated project is still an error. `identity.autoLink` (global config only, default `false`) links matching clones automatically; `identity.remote` (global or per-project config, default `origin`) selects the remote. Both are ignored, with a warning, in a repository's own `.contextos/config.json`.
 
 Once linked, project-scope `user` decisions saved in one clone are visible in the others (`get_context`, `ctx_scope`, `ctx_review`). Evidence-free decisions are shared as they are. A decision with source evidence is verified against the reading clone's own checkout (matching file and chunk hash, no branch requirement) and is hidden there when that file diverges; `include_stale` shows it, and neither clone's stored record changes. Equal decisions in several clones are shown once, `ctx_forget` applies to the whole link group, and `code` facts and verified links stay in their origin clone. `contextos project remove <project> --purge` moves a linked project's evidence-free decisions to a surviving clone and needs `--force` to delete evidence-bearing ones. `contextos export` records the project identity, and `contextos import <file> --by-identity` imports an export from another clone of the same canonical identity, remapping only evidence-free project decisions.
 
@@ -541,22 +541,23 @@ Defaults live in `src/config/defaults.ts` and can be overridden via:
 
 Array keys in config use a `!` **suffix** to override (replace rather than merge) where documented — e.g. `"ignorePatterns!": ["only/**"]`.
 
-| Key                      | Default                                             | Notes                                                                                |
-| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `maxTokenBudget`         | `1200`                                              | Default compile budget; `get_context` `max_tokens` still accepts up to `8000`        |
-| `maxRetrievalResults`    | `25`                                                | Cap on scored chunks before compile                                                  |
-| `ftsLimit`               | `15`                                                | Per-query FTS hit limit                                                              |
-| `maxChunkTokens`         | `1500`                                              | Soft cap when creating chunks                                                        |
-| `maxSymbolChunkTokens`   | `900`                                               | Function/method bodies above this also emit additive segment chunks                  |
-| `layerBoosts`            | session 1.5 / repo 1.3 / workspace 1.1 / global 1.0 | Multiplicative score boosts                                                          |
-| `graphExpansionDepth`    | `2`                                                 | Relationship walk depth                                                              |
-| `graphExpansionMaxNodes` | `20`                                                | Cap on expanded entities                                                             |
-| `diversityDecay`         | `0.7`                                               | Penalty for many chunks from one file                                                |
-| `diversityPenaltyStart`  | `3`                                                 | Start applying diversity decay after N chunks/file                                   |
-| `embeddingsEnabled`      | `true`                                              | Index-time local embeddings (`CONTEXTOS_EMBEDDINGS=0` to disable)                    |
-| `identity.autoLink`      | `false`                                             | Experimental. Global config only: auto-link clones that share a remote/override identity |
-| `identity.remote`        | `"origin"`                                          | Experimental. Global or per-project config only: remote that provides the identity   |
-| `execAllowRepoScripts`   | `false`                                             | Permit `ctx_execute` to run repository scripts; enable only for trusted repositories |
+| Key                      | Default                                             | Notes                                                                                                                             |
+| ------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `maxTokenBudget`         | `1200`                                              | Default compile budget; `get_context` `max_tokens` still accepts up to `8000`                                                     |
+| `maxRetrievalResults`    | `25`                                                | Cap on scored chunks before compile                                                                                               |
+| `ftsLimit`               | `15`                                                | Per-query FTS hit limit                                                                                                           |
+| `maxChunkTokens`         | `1500`                                              | Soft cap when creating chunks                                                                                                     |
+| `maxSymbolChunkTokens`   | `900`                                               | Function/method bodies above this also emit additive segment chunks                                                               |
+| `layerBoosts`            | session 1.5 / repo 1.3 / workspace 1.1 / global 1.0 | Multiplicative score boosts                                                                                                       |
+| `graphExpansionDepth`    | `2`                                                 | Relationship walk depth                                                                                                           |
+| `graphExpansionMaxNodes` | `20`                                                | Cap on expanded entities                                                                                                          |
+| `diversityDecay`         | `0.7`                                               | Penalty for many chunks from one file                                                                                             |
+| `diversityPenaltyStart`  | `3`                                                 | Start applying diversity decay after N chunks/file                                                                                |
+| `embeddingsEnabled`      | `true`                                              | Index-time local embeddings (`CONTEXTOS_EMBEDDINGS=0` to disable)                                                                 |
+| `identity.autoLink`      | `false`                                             | Experimental. Global config only: auto-link clones that share a remote/override identity                                          |
+| `identity.remote`        | `"origin"`                                          | Experimental. Global or per-project config only: remote that provides the identity                                                |
+| `deterministicOutput`    | `false`                                             | Byte-stable retrieval: ignore feedback, session dedup and import learning on read. See [docs/DETERMINISM.md](docs/DETERMINISM.md) |
+| `execAllowRepoScripts`   | `false`                                             | Permit `ctx_execute` to run repository scripts; enable only for trusted repositories                                              |
 
 ### Pipeline Configurations
 

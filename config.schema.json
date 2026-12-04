@@ -141,6 +141,10 @@
     "sentDedupEnabled": {
       "type": "boolean"
     },
+    "deterministicOutput": {
+      "type": "boolean",
+      "description": "Byte-stable retrieval output: ignore persisted feedback adjustments and per-session already-sent dedup. Default false."
+    },
     "legacyTools": {
       "type": "boolean",
       "description": "Enable deprecated legacy MCP tools."

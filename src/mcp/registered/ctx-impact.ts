@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { canonicalize, canonicalStringify } from '../../utils/canonical-json.js';
 import type { WorkspaceToolContext } from '../workspace-tools.js';
 import { workspaceImpact } from '../../core/impact/adapter.js';
 
@@ -49,8 +50,10 @@ export default function register(c: WorkspaceToolContext): void {
           offset: args.offset
         });
         return {
-          content: args.verbose ? [{ type: 'text' as const, text: JSON.stringify(output) }] : [],
-          structuredContent: output
+          content: args.verbose
+            ? [{ type: 'text' as const, text: canonicalStringify(output) }]
+            : [],
+          structuredContent: canonicalize(output)
         };
       } catch (error) {
         return c.failure(error);
