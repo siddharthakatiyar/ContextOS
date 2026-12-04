@@ -152,6 +152,14 @@
     "tokenCalibration": {
       "type": "number"
     },
+    "tokenBudget": {
+      "type": "object",
+      "description": "Experimental. Token budget measurement. `model` is a default model hint (claude-*, gpt-*, gemini-*, deepseek-*, grok-*); a per-call get_context `model` overrides it. Unknown values use the default counting.",
+      "properties": {
+        "model": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
     "framingReserve": {
       "type": "number"
     },

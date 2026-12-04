@@ -21,6 +21,7 @@ import { mergeMemoryPipeline } from '../../core/session/memory-merge.js';
 import { getErrorMessage } from '../../utils/errors.js';
 import crypto from 'node:crypto';
 import { boundResponse } from '../response-budget.js';
+import { effectiveModel, resolveTokenProfile, withTokenProfile } from '../../utils/token-model.js';
 
 import { ReadinessChangedError, unavailableError } from '../../core/workspace/readiness.js';
 import type { WorkspaceToolContext } from '../workspace-tools.js';
@@ -43,6 +44,14 @@ export default function register(c: WorkspaceToolContext): void {
       workspace: z.string().optional(),
       all_repos: z.boolean().optional(),
       max_tokens: z.number().int().positive().max(8000).optional(),
+      model: z
+        .string()
+        .min(1)
+        .max(128)
+        .optional()
+        .describe(
+          'Optional model hint (e.g. claude-*, gpt-*, gemini-*, deepseek-*, grok-*). Measures max_tokens the way that model family counts, with a safety margin where no exact local tokenizer exists. Unknown values use the default counting. Defaults to config tokenBudget.model.'
+        ),
       layers: z
         .array(z.enum(['global', 'workspace', 'repo', 'session']))
         .optional()
@@ -220,18 +229,21 @@ export default function register(c: WorkspaceToolContext): void {
           args.max_tokens !== undefined && result.chunks.some((c) => c.sourceFile === 'memory.fact')
             ? Math.min(budget, Math.max(1, Math.floor(args.max_tokens * 0.45)))
             : budget;
-        const compiled = compileRankedContext(result, {
-          maxTokens: compilationBudget,
-          maxExactTokens:
-            args.max_tokens !== undefined || args.tier === 'stub'
-              ? compilationBudget
-              : Math.min(responseConfig.maxExactTokenBudget, 8000),
-          framingReserve: responseConfig.framingReserve,
-          sentRegistry: responseConfig.deterministicOutput ? null : sent,
-          outputFormat: args.output_format,
-          // The included IDs also drive the compact hit list, even without inspector output.
-          explain: true
-        });
+        const profile = resolveTokenProfile(effectiveModel(args.model, responseConfig.tokenBudget));
+        const compiled = withTokenProfile(profile, () =>
+          compileRankedContext(result, {
+            maxTokens: compilationBudget,
+            maxExactTokens:
+              args.max_tokens !== undefined || args.tier === 'stub'
+                ? compilationBudget
+                : Math.min(responseConfig.maxExactTokenBudget, 8000),
+            framingReserve: responseConfig.framingReserve,
+            sentRegistry: responseConfig.deterministicOutput ? null : sent,
+            outputFormat: args.output_format,
+            // The included IDs also drive the compact hit list, even without inspector output.
+            explain: true
+          })
+        );
         for (const source of scope.sources) {
           if (result.unavailableSources?.some((s) => s.repoId === source.repoId)) continue;
           const state = session(source);
@@ -330,7 +342,8 @@ export default function register(c: WorkspaceToolContext): void {
               : {})
           })
         };
-        if (args.max_tokens !== undefined) boundResponse(output, args.max_tokens);
+        if (args.max_tokens !== undefined)
+          withTokenProfile(profile, () => boundResponse(output, args.max_tokens!));
         const expiries = [...result.chunks, ...(result.knowledgeLinks ?? [])].flatMap((r) => {
           const expiry = (r as { expiresAt?: number | null }).expiresAt;
           return expiry == null ? [] : [expiry];

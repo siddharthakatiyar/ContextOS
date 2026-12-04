@@ -40,6 +40,7 @@ function resolveEncode(): EncodeFn | null {
 }
 
 import { loadConfig } from '../config/index.js';
+import { activeTokenProfile, encoderFor } from './token-model.js';
 
 export function estimateTokens(text: string, fast?: boolean): number {
   if (!text) return 0;
@@ -51,7 +52,8 @@ export function estimateTokens(text: string, fast?: boolean): number {
   if (fast) {
     count = heuristicEstimate(text);
   } else {
-    const encode = resolveEncode();
+    const profile = activeTokenProfile();
+    const encode = profile ? encoderFor(profile.encoding) : resolveEncode();
     if (encode) {
       try {
         count = encode(text).length;
@@ -63,5 +65,6 @@ export function estimateTokens(text: string, fast?: boolean): number {
     }
   }
 
-  return Math.ceil(count * calibration);
+  // `margin` is 1 unless a model hint selected a family without an exact local tokenizer.
+  return Math.ceil(count * calibration * (activeTokenProfile()?.margin ?? 1));
 }

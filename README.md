@@ -572,17 +572,18 @@ The optional `pipeline` object in config enables toggling specific query-time pi
 
 ### `get_context` parameters
 
-| Param                              | Default                        | Description                                                |
-| ---------------------------------- | ------------------------------ | ---------------------------------------------------------- |
-| `prompt`                           | required                       | Task or question                                           |
-| `max_tokens`                       | `maxTokenBudget` (1200)        | Compile budget; max 8000                                   |
-| `layers`                           | `session`, `workspace`, `repo` | Add `global` only when you need shared/third-party context |
-| `tier`                             | `stub`                         | Use `full` when implementation bodies are required         |
-| `output_format`                    | `markdown`                     | Or `xml`                                                   |
-| `group` / `project`                | active group / active project  | Select a group or one or more projects                     |
-| `worktree` / `branch`              | active view                    | Select a checkout or checked-out branch                    |
-| `all_worktrees`                    | `false`                        | Include every available worktree in scope                  |
-| `workspace` / `repo` / `all_repos` | compatibility aliases          | Existing clients may continue using these selectors        |
+| Param                              | Default                        | Description                                                                                    |
+| ---------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `prompt`                           | required                       | Task or question                                                                               |
+| `max_tokens`                       | `maxTokenBudget` (1200)        | Compile budget; max 8000                                                                       |
+| `model`                            | `tokenBudget.model` or none    | Experimental model hint for token counting; see [docs/TOKEN_BUDGETS.md](docs/TOKEN_BUDGETS.md) |
+| `layers`                           | `session`, `workspace`, `repo` | Add `global` only when you need shared/third-party context                                     |
+| `tier`                             | `stub`                         | Use `full` when implementation bodies are required                                             |
+| `output_format`                    | `markdown`                     | Or `xml`                                                                                       |
+| `group` / `project`                | active group / active project  | Select a group or one or more projects                                                         |
+| `worktree` / `branch`              | active view                    | Select a checkout or checked-out branch                                                        |
+| `all_worktrees`                    | `false`                        | Include every available worktree in scope                                                      |
+| `workspace` / `repo` / `all_repos` | compatibility aliases          | Existing clients may continue using these selectors                                            |
 
 ## CLI cheatsheet
 

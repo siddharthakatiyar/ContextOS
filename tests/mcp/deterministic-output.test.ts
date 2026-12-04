@@ -99,6 +99,32 @@ describe('byte-stable output', () => {
     }
   });
 
+  it('returns identical bytes for the same model hint and stays within the budget', async () => {
+    const fixture = await createFixtureGroup();
+    try {
+      const group = fixture.group.name;
+      const prompt = 'how does service a call shared';
+      const call = (model?: string): Call => [
+        'get_context',
+        { prompt, group, tier: 'full', max_tokens: 600, ...(model ? { model } : {}) }
+      ];
+      await run(fixture, [call()]);
+      for (const model of ['claude-sonnet-4', 'gpt-4', 'gemini-2.5-pro', 'unknown-model']) {
+        const [a] = await run(fixture, [call(model)]);
+        const [b] = await run(fixture, [call(model)]);
+        expect(b, model).toBe(a);
+        const tokens = (JSON.parse(a) as { structured?: { tokens?: number } }).structured?.tokens;
+        expect(tokens ?? 0, model).toBeLessThanOrEqual(600);
+      }
+      // An unknown hint is the same as no hint.
+      const [none] = await run(fixture, [call()]);
+      const [unknown] = await run(fixture, [call('unknown-model')]);
+      expect(unknown).toBe(none);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('does not depend on the wall clock', async () => {
     const fixture = await createFixtureGroup();
     try {
