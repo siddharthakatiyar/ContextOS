@@ -206,7 +206,7 @@ Both fail without the fix.
    other session's reads and writes for seconds; at 128 sessions clients time out rather than being refused.
    **Partly addressed in the follow-up below** (round-robin admission and bounded queues). A single synchronous
    retrieval over many checkouts still occupies the loop until it finishes.
-3. **First-use setup is O(checkouts) and holds the global upgrade lock.** _(Not changed in the follow-up.)_ 35 s for 77 checkouts. Other
+3. **First-use setup is O(checkouts) and holds the global upgrade lock.** _(Fixed in the second follow-up below; the text here is the original finding.)_ 35 s for 77 checkouts. Other
    sessions wait behind it and can hit the proxy's request timeout. During this work a first-use process
    killed mid-setup (during harness teardown) was seen to leave `upgrade.lock` behind once; every later
    command then refused to run until the file was removed by hand. This was observed once and not
@@ -276,7 +276,48 @@ checkout's file index), which is unchanged and is now the largest single item.
   that code path made asynchronous and were not attempted here.
 - The benchmark's closed loop never has more than one call outstanding per session, so it does not reach the queue limits;
   backpressure is covered by unit tests (`tests/mcp/call-scheduler.test.ts`), not measured under overload.
-- First-use setup still holds the global upgrade lock for time proportional to the number of checkouts (item 3 above).
+- First-use setup still held the global upgrade lock for time proportional to the number of checkouts (item 3 above); fixed in the second follow-up.
+
+## Second follow-up: first-use setup no longer holds the global lock (roadmap item 10)
+
+`upgradeExistingProjects` used to do all of first-use setup (stop daemons, reconcile the registry, refresh each
+checkout's instruction/config files, optional indexing) inside the global `upgrade.lock`. Every other session's
+`serve`, `query` and daemon start waits for that lock, so one session's first use blocked all others.
+
+Measured with `npm run build && node scripts/bench/first-use-lock.mjs --checkouts <n> --sessions 4`
+([`scripts/bench/first-use-lock.mjs`](../scripts/bench/first-use-lock.mjs), opt-in): n synthetic git checkouts already
+registered under a throw-away HOME, four processes calling first-use setup at once, the lock file polled every 2 ms.
+Lock hold is the longest time `upgrade.lock` existed; session time is the slowest of the four.
+
+| Checkouts | Lock hold before | Lock hold after | Slowest session before | Slowest session after |
+| --------- | ---------------- | --------------- | ---------------------- | --------------------- |
+| 10        | 2,789 ms         | 5 ms            | 2,890 ms               | 1,095 ms              |
+| 40        | 14,739 ms        | 10 ms           | 14,863 ms              | 5,334 ms              |
+| 77        | 29,340 ms        | 34 ms           | 29,474 ms              | 7,738 ms              |
+
+(One run per row on a shared laptop; treat single digits of milliseconds as noise.) The hold used to grow by about
+0.38 s per checkout. It is now dominated by opening the registry and registering checkouts that are missing from it.
+
+**What changed.** Under the lock: stop old daemons (a pid-file check per checkout) and register checkouts that are not
+yet in the registry. Outside it, per checkout: re-read that project's worktrees from Git (`reconcile(projectId)`, which
+was 2.4 s of the 2.5 s single-session hold at 40 checkouts when run once for the whole registry), refresh instruction and
+MCP config files, and index if requested. Each checkout is claimed with a short-lived lease
+(`~/.contextos/setup-leases/`), so concurrent sessions split the work instead of repeating it, and completion is merged
+into `installation-setup.json` under a small lease with an atomic rename. All of that work is idempotent, so the lease is
+an optimisation: a lease whose owner died is reclaimed, and the worst case of that race is one checkout refreshed twice.
+
+**Failure behaviour.** The global lock is released on SIGINT, SIGTERM and SIGHUP and at process exit (the earlier
+"lock left behind after a kill" lead). A SIGKILL while the lock is held still leaves it, as before, and needs the manual
+removal the error message describes; the window is now milliseconds instead of the whole setup. A SIGKILL during
+per-checkout work leaves only a dead lease and no completion record, so the next launch redoes that checkout.
+Regression tests: `tests/cli/first-use-concurrency.test.ts` (bounded hold and no lock during per-checkout work,
+parallel launches doing each checkout once with one registration, live and dead leases, SIGKILL mid-setup recovery,
+release on SIGTERM).
+
+**Behaviour change.** A session no longer waits for another session's per-checkout refresh to finish. It returns once
+the checkouts it could claim are done, so a checkout claimed by a peer may still be refreshing for a few seconds.
+With `contextos setup --index`, indexing now runs without the global lock, so a daemon started by another session
+can index the same checkout at the same time (the same situation as running `contextos index` beside a daemon).
 
 ## Limitations of this study
 
