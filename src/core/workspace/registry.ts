@@ -426,15 +426,15 @@ export class WorkspaceRegistry {
   }
   project(selector: string): Project {
     const projects = this.projects();
-    // Resolve the selector's real path at most once per call, and only when it is not already an
-    // ID or name: evaluating `canonical(selector)` inside each predicate cost one synchronous
-    // realpath per registered project on every call. Nothing is cached across calls, so a checkout
-    // that moves or is replaced by a symlink is never resolved from a stale entry.
+    // Same precedence as before: each project, in order, is checked against ID, name and path. The
+    // selector's real path is resolved lazily and at most once per call (it used to cost a synchronous
+    // realpath per project). Nothing is cached across calls, so a moved or re-linked checkout is never
+    // resolved from a stale entry.
     let selectorRoot: string | undefined;
     const selectorPath = () => (selectorRoot ??= canonical(selector));
-    const direct =
-      projects.find((p) => p.id === selector || p.name === selector) ??
-      projects.find((p) => p.rootPath === selectorPath());
+    const direct = projects.find(
+      (p) => p.id === selector || p.name === selector || p.rootPath === selectorPath()
+    );
     if (direct) return direct;
     const aliases = projects.filter((p) => path.basename(p.rootPath) === selector);
     if (aliases.length > 1)

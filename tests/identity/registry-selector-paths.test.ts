@@ -39,15 +39,18 @@ afterEach(() => {
 });
 
 describe('WorkspaceRegistry.project selector resolution', () => {
-  it('resolves an ID or name without touching the filesystem', () => {
+  it('resolves the selector path at most once per call, however many projects exist', () => {
     const roots = Array.from({ length: 6 }, (_, i) => repository(`repo-${i}`));
     const sources = roots.map((root) => registry.register(root));
     const spy = vi.spyOn(fs, 'realpathSync');
     for (const source of sources) {
+      spy.mockClear();
       expect(registry.project(source.projectId).id).toBe(source.projectId);
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+      spy.mockClear();
       expect(registry.project(source.name).id).toBe(source.projectId);
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
     }
-    expect(spy).not.toHaveBeenCalled();
   });
 
   it('resolves a path with one realpath call regardless of how many projects exist', () => {
@@ -95,5 +98,23 @@ describe('WorkspaceRegistry.project selector resolution', () => {
     fs.unlinkSync(link);
     fs.symlinkSync(two, link);
     expect(registry.project(link).id).toBe(second.projectId);
+  });
+
+  it('keeps the original precedence when a relative path collides with another project name', () => {
+    // Project "alpha" lives at <temp>/cwd/repo; project "repo" lives at <temp>/other/repo. From
+    // <temp>/cwd the selector "repo" is both alpha's relative path and the other project's name.
+    // Projects are checked in name order against ID, name and path, so alpha wins.
+    const alphaRoot = repository(path.join('cwd', 'repo'));
+    const otherRoot = repository(path.join('other', 'repo'));
+    const alpha = registry.register(alphaRoot, { name: 'alpha' });
+    const other = registry.register(otherRoot, { name: 'repo' });
+    const previous = process.cwd();
+    process.chdir(path.join(temp, 'cwd'));
+    try {
+      expect(registry.project('repo').id).toBe(alpha.projectId);
+    } finally {
+      process.chdir(previous);
+    }
+    expect(registry.project('repo').id).toBe(other.projectId);
   });
 });
