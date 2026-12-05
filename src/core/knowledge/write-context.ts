@@ -15,6 +15,11 @@ export interface KnowledgeWriteContext {
 export interface KnowledgeMetadata extends KnowledgeWriteContext {
   verifiedAt?: number | null;
   staleReason?: string | null;
+  /**
+   * Set when an unreviewed proposal went stale. Freshness is not a review decision, so a later
+   * successful revalidation restores `proposed`, never `verified`.
+   */
+  staleFrom?: 'proposed';
 }
 export interface KnowledgeColumns {
   author: string | null;

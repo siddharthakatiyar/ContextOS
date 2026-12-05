@@ -16,6 +16,9 @@ interface Options {
   json?: boolean;
 }
 
+/** A fact is a short durable note, not a log; bound it while reading standard input. */
+const MAX_FACT_BYTES = 16 * 1024;
+
 export const rememberCommand = new Command('remember')
   .description(
     'Propose a fact for human review (agents and tools). Always saved as proposed; accept it with `contextos review accept`'
@@ -47,19 +50,24 @@ export const rememberCommand = new Command('remember')
       let text = o.text;
       if (text === undefined && !process.stdin.isTTY) {
         const chunks: Buffer[] = [];
-        for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+        let size = 0;
+        for await (const chunk of process.stdin) {
+          size += (chunk as Buffer).length;
+          if (size > MAX_FACT_BYTES)
+            throw new Error(`Fact text is larger than ${MAX_FACT_BYTES} bytes; summarise it.`);
+          chunks.push(chunk as Buffer);
+        }
         text = Buffer.concat(chunks).toString('utf8');
       }
+      if (text !== undefined && Buffer.byteLength(text) > MAX_FACT_BYTES)
+        throw new Error(`Fact text is larger than ${MAX_FACT_BYTES} bytes; summarise it.`);
       if (!text?.trim()) throw new Error('Provide the fact with --text or on standard input.');
-      const scope: ScopeSelectors = o.view
-        ? { repo: [o.view] }
-        : o.project
-          ? { project: [o.project] }
-          : {};
+      const scope: ScopeSelectors = o.project ? { project: [o.project] } : {};
       const result = proposeFact({
         content: text,
         category: o.category,
         scope,
+        view: o.view,
         level: o.level,
         author: o.author,
         taskId: o.taskId,
@@ -69,7 +77,11 @@ export const rememberCommand = new Command('remember')
       if (o.json) console.log(JSON.stringify(result, null, 2));
       else
         console.log(
-          `${result.existing ? 'Already proposed' : 'Proposed'} ${result.id} (${result.scope} scope, ${result.evidence} evidence). Review: contextos review list --status proposed`
+          result.disposition === 'proposed'
+            ? `Proposed ${result.id} (${result.scope} scope, ${result.evidence} evidence). Review: contextos review list --status proposed`
+            : result.status === 'proposed'
+              ? `Already proposed ${result.id} (unchanged). Review: contextos review list --status proposed`
+              : `Not proposed: the same text already exists as ${result.status} ${result.provenance} knowledge (${result.id}).`
         );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

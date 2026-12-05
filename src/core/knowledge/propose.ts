@@ -4,13 +4,16 @@ import { resolveKnowledgeWriteContext } from './write-context.js';
 import { WorkspaceRegistry, type ScopeSelectors } from '../workspace/registry.js';
 import { parseRef } from '../workspace/identity.js';
 import { getContextOSHome } from '../storage/database.js';
+import type { KnowledgeStatus } from './write-context.js';
 
 export interface ProposeFactOptions {
   content: string;
   /** Free-form label; `lesson` is the convention for agent-learned lessons. */
   category?: string;
-  /** Selects the project/view the fact belongs to; defaults to the view in `cwd`. */
+  /** Selects the project the fact belongs to; defaults to the project in `cwd`. */
   scope?: ScopeSelectors;
+  /** Exact view (branch/worktree) id to write to; honoured as given or rejected. */
+  view?: string;
   /** `project` (default) or `view`; group scope is a human decision and not available. */
   level?: 'project' | 'view';
   author?: string;
@@ -24,7 +27,11 @@ export interface ProposeFactOptions {
 }
 export interface ProposeFactResult {
   id: string;
-  status: 'proposed';
+  /** The stored state of the returned record (not necessarily a pending proposal). */
+  status: KnowledgeStatus;
+  provenance: VerifiedFact['provenance'];
+  /** `proposed`: new proposal. `existing`: the same text already existed and was left untouched. */
+  disposition: 'proposed' | 'existing';
   /** True when the same text already exists and was left untouched. */
   existing: boolean;
   scope: VerifiedFact['scope'];
@@ -40,6 +47,8 @@ export interface ProposeFactResult {
  * The CLI write path for agents (`contextos remember --proposed`). It is a thin front end over
  * `GraphStore.remember`, the same validated store `ctx_remember` uses, with one fixed policy:
  * the fact is stored with `agent` provenance, which the store always saves as `proposed`.
+ * Duplicates are first-writer-wins: matching text returns the existing record unchanged, with its
+ * original task, author and evidence. A later task's rollback therefore never removes it.
  * Evidence is optional; when given it is captured and checked against the selected view's current
  * generation exactly like `ctx_remember`. Nothing here can create a verified fact.
  */
@@ -54,8 +63,23 @@ export function proposeFact(options: ProposeFactOptions): ProposeFactResult {
   const dbs: Database.Database[] = [];
   let graph: GraphStore | undefined;
   try {
-    const scope = registry.select(options.scope ?? {}, options.cwd ?? process.cwd());
-    const source = scope.sources.find((s) => s.repoId === scope.activeRepoId) ?? scope.sources[0];
+    if (options.view && options.scope?.project?.length)
+      throw new Error('Use a project or a view, not both.');
+    let scope = registry.select(
+      options.view ? { repo: [options.view] } : (options.scope ?? {}),
+      options.cwd ?? process.cwd()
+    );
+    let source = scope.sources.find((s) => s.repoId === scope.activeRepoId) ?? scope.sources[0];
+    if (options.view) {
+      // The generic selector may substitute the current checkout of the same project. An
+      // explicit view is the exact checkout to write to, or an error.
+      const exact = registry.resolve(options.view);
+      if (exact.repoId !== options.view) throw new Error(`Unknown view: ${options.view}`);
+      if (['unavailable', 'removed', 'inactive', 'deleting'].includes(exact.state))
+        throw new Error(`View is unavailable: ${options.view}`);
+      source = exact;
+      scope = { ...scope, sources: [exact], activeRepoId: exact.repoId };
+    }
     if (!source) throw new Error('No selected view.');
     if (new Set(scope.sources.map((s) => s.projectId)).size > 1)
       throw new Error('Select exactly one project.');
@@ -85,8 +109,7 @@ export function proposeFact(options: ProposeFactOptions): ProposeFactResult {
       expiresAt: options.expiresAt,
       status: 'proposed'
     });
-    const before = Date.now();
-    const fact = graph.remember(
+    const { fact, created } = graph.rememberWithOutcome(
       {
         ...context,
         status: 'proposed',
@@ -104,8 +127,10 @@ export function proposeFact(options: ProposeFactOptions): ProposeFactResult {
     );
     return {
       id: fact.id,
-      status: 'proposed',
-      existing: fact.updatedAt < before,
+      status: fact.status ?? 'verified',
+      provenance: fact.provenance,
+      disposition: created ? 'proposed' : 'existing',
+      existing: !created,
       scope: fact.scope,
       scopeId: fact.scopeId,
       viewId: source.repoId,
