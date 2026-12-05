@@ -37,6 +37,7 @@
     "prepublishOnly": "npm run build",
     "bench": "node scripts/bench/run.mjs",
     "bench:scale": "node scripts/bench/concurrency-scale.mjs",
+    "bench:first-use": "node scripts/bench/first-use-lock.mjs",
     "generate:large-repo": "tsx tools/generate-large-repo.ts",
     "test:packed-install": "node scripts/packed-install-smoke.mjs"
   },
