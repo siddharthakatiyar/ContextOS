@@ -396,7 +396,11 @@ async function sweep(
             staleReason: reason ?? null,
             verifiedAt: target === 'proposed' ? null : reason ? row.verified_at : now
           };
-          if (target === 'proposed') delete updated.staleFrom;
+          // Remember that an unreviewed proposal went stale, however it got there, so revalidation
+          // restores it to proposed; any other transition clears the marker.
+          if (target === 'stale' && (row.status === 'proposed' || record.staleFrom === 'proposed'))
+            updated.staleFrom = 'proposed';
+          else delete updated.staleFrom;
           if (!reason) {
             updated.evidence = evidence;
             if ('source' in updated) {

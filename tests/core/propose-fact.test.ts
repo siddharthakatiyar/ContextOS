@@ -266,6 +266,38 @@ describe('review blockers (PR 99)', () => {
     }
   });
 
+  it('1b: a proposal the sweep itself marks stale is restored to proposed, and accept clears the marker', async () => {
+    const f = await setup();
+    try {
+      const { id } = proposeFact({ ...f.base, content: 'sweep lesson', evidence: [f.chunk()] });
+      const repo = f.runtime.get(f.source).db.getInstance();
+      const chunkId = f.chunk().split(':').pop()!;
+      const { hash } = repo.prepare('SELECT hash FROM chunks WHERE id=?').get(chunkId) as {
+        hash: string;
+      };
+      const scope = { home: f.registry.home, viewIds: [f.source.repoId] };
+      repo.prepare('UPDATE chunks SET hash=? WHERE id=?').run('changed', chunkId);
+      await verifyKnowledge({ scope });
+      expect(f.list().find((r) => r.id === id)?.status).toBe('stale');
+      repo.prepare('UPDATE chunks SET hash=? WHERE id=?').run(hash, chunkId);
+      await verifyKnowledge({ scope });
+      expect(f.list().find((r) => r.id === id)).toMatchObject({ status: 'proposed' });
+      expect(f.list().find((r) => r.id === id)?.verifiedAt ?? null).toBeNull();
+      // Accepting a stale proposal drops the marker: a later stale/valid cycle keeps it verified.
+      repo.prepare('UPDATE chunks SET hash=? WHERE id=?').run('changed', chunkId);
+      await verifyKnowledge({ scope });
+      accept(f, id);
+      expect(f.list().find((r) => r.id === id)?.payload).not.toHaveProperty('staleFrom');
+      repo.prepare('UPDATE chunks SET hash=? WHERE id=?').run('changed-again', chunkId);
+      await verifyKnowledge({ scope });
+      repo.prepare('UPDATE chunks SET hash=? WHERE id=?').run(hash, chunkId);
+      await verifyKnowledge({ scope });
+      expect(f.list().find((r) => r.id === id)?.status).toBe('verified');
+    } finally {
+      await f.cleanup();
+    }
+  });
+
   it('2: --view writes to exactly that checkout, or fails', async () => {
     const f = await setup();
     try {

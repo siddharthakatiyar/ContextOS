@@ -325,11 +325,22 @@ export function setKnowledgeStatus(
               options.home
             );
           if (row.table === 'session_events') continue;
+          // An accepted fact is no longer an unreviewed proposal: drop the stale-proposal marker.
+          const payload = row.table.startsWith('verified_')
+            ? ", payload=CASE WHEN ?='verified' THEN json_remove(payload,'$.staleFrom') ELSE payload END"
+            : '';
           const result = db
             .prepare(
-              `UPDATE ${row.table} SET status=?, verified_at=CASE WHEN ?='verified' THEN ? ELSE verified_at END, stale_reason=NULL WHERE id=? AND status=?`
+              `UPDATE ${row.table} SET status=?, verified_at=CASE WHEN ?='verified' THEN ? ELSE verified_at END, stale_reason=NULL${payload} WHERE id=? AND status=?`
             )
-            .run(status, status, verifiedAt, row.record.id, row.record.status);
+            .run(
+              status,
+              status,
+              verifiedAt,
+              ...(payload ? [status] : []),
+              row.record.id,
+              row.record.status
+            );
           if (result.changes !== 1)
             throw new Error('Knowledge changed during review; refresh and retry.');
         }

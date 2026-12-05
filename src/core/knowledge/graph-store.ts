@@ -316,6 +316,7 @@ export class GraphStore {
       transitionStatus(record.status ?? 'verified', 'stale');
     return this.db.transaction(() => {
       if (!userDecision && record.status === 'proposed') record.staleFrom = 'proposed';
+      else if (record.status !== 'stale') delete record.staleFrom;
       record.status = status;
       record.staleReason = reason;
       const changed =
