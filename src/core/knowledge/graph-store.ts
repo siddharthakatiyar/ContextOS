@@ -61,7 +61,11 @@ export interface VerifiedFact extends KnowledgeMetadata {
   scope: 'view' | 'project' | 'group';
   scopeId: string;
   viewIds: string[];
-  provenance: 'code' | 'user';
+  /**
+   * `agent`: a proposal written through the CLI (`contextos remember`). Always `proposed` until a
+   * human accepts it; evidence is optional and never makes it verified.
+   */
+  provenance: 'code' | 'user' | 'agent';
   category?: string;
   evidence: Evidence[];
   createdAt: number;
@@ -311,6 +315,8 @@ export class GraphStore {
     if (!userDecision && record.status !== 'stale')
       transitionStatus(record.status ?? 'verified', 'stale');
     return this.db.transaction(() => {
+      if (!userDecision && record.status === 'proposed') record.staleFrom = 'proposed';
+      else if (record.status !== 'stale') delete record.staleFrom;
       record.status = status;
       record.staleReason = reason;
       const changed =
@@ -754,6 +760,20 @@ export class GraphStore {
     });
   }
   remember(input: FactInput, permittedViewIds: string[], access: FactAccess = {}): VerifiedFact {
+    return this.rememberWithOutcome(input, permittedViewIds, access).fact;
+  }
+  /**
+   * `created` is false when an `agent` proposal matched an existing record, which is returned
+   * untouched: first writer wins, so a later duplicate (another task, another worktree, a
+   * concurrent process) never changes ownership, evidence or review state. `acceptedImport`
+   * is only set by archive import for an agent fact the source had accepted.
+   */
+  rememberWithOutcome(
+    input: FactInput,
+    permittedViewIds: string[],
+    access: FactAccess = {},
+    options: { acceptedImport?: boolean } = {}
+  ): { fact: VerifiedFact; created: boolean } {
     if (!input.content.trim() || !input.scopeId)
       throw new Error('A fact requires content and explicit scope.');
     if (!input.viewIds.length || input.viewIds.some((id) => !permittedViewIds.includes(id)))
@@ -767,6 +787,9 @@ export class GraphStore {
       throw new Error('Fact group is outside the selected group scope.');
     if (input.provenance === 'code' && !input.evidenceRefs?.length)
       throw new Error('Code-derived facts require source evidence.');
+    const acceptedImport = input.provenance === 'agent' && options.acceptedImport === true;
+    if (input.provenance === 'agent' && input.scope === 'group' && !acceptedImport)
+      throw new Error('Agent proposals cannot be group scope; a human promotes them.');
     const evidence = [...new Set(input.evidenceRefs ?? [])].map((ref) => {
       const view = this.assertScope(ref, input.viewIds);
       const generation = input.expectedGenerations?.[view];
@@ -784,38 +807,49 @@ export class GraphStore {
       }
     }
     const identity = factIdentity(input);
-    const old = this.db.prepare('SELECT * FROM verified_facts WHERE identity=?').get(identity) as
-      { payload: string } | undefined;
-    const previous = old ? this.decode<VerifiedFact>(old) : undefined;
-    const now = Date.now();
-    const result: VerifiedFact = {
-      ...(input.identityKey ? { identityKey: input.identityKey } : {}),
-      ...this.metadata(
-        input.provenance === 'user'
-          ? { ...input, status: input.status === 'stale' ? 'stale' : 'verified' }
-          : input
-      ),
-      id: previous?.id ?? crypto.randomUUID(),
-      content: input.content.trim(),
-      scope: input.scope,
-      scopeId: input.scopeId,
-      viewIds: [...new Set(input.viewIds)],
-      provenance: input.provenance,
-      category: input.category,
-      evidence,
-      createdAt: previous?.createdAt ?? now,
-      updatedAt: now
-    };
-    this.db.transaction(() => {
-      this.db
-        .prepare(
-          'INSERT INTO verified_facts (id,identity,payload) VALUES (?,?,?) ON CONFLICT(identity) DO UPDATE SET payload=excluded.payload'
-        )
-        .run(result.id, identity, JSON.stringify(result));
-      this.saveMetadata('verified_facts', result.id, result);
-      this.touch();
-    })();
-    return result;
+    // Read, policy decision and write share one writer transaction, so a concurrent writer or
+    // a review accept can neither be undone nor leave the row id out of step with its payload.
+    return this.db
+      .transaction(() => {
+        const old = this.db
+          .prepare('SELECT * FROM verified_facts WHERE identity=?')
+          .get(identity) as { payload: string } | undefined;
+        const previous = old ? this.decode<VerifiedFact>(old) : undefined;
+        // An agent fact never replaces an existing record with the same text.
+        if (input.provenance === 'agent' && previous) return { fact: previous, created: false };
+        const now = Date.now();
+        const result: VerifiedFact = {
+          ...(input.identityKey ? { identityKey: input.identityKey } : {}),
+          ...this.metadata(
+            input.provenance === 'user'
+              ? { ...input, status: input.status === 'stale' ? 'stale' : 'verified' }
+              : input.provenance === 'agent'
+                ? acceptedImport
+                  ? { ...input, status: 'verified' }
+                  : { ...input, status: 'proposed' }
+                : input
+          ),
+          id: previous?.id ?? crypto.randomUUID(),
+          content: input.content.trim(),
+          scope: input.scope,
+          scopeId: input.scopeId,
+          viewIds: [...new Set(input.viewIds)],
+          provenance: input.provenance,
+          category: input.category,
+          evidence,
+          createdAt: previous?.createdAt ?? now,
+          updatedAt: now
+        };
+        this.db
+          .prepare(
+            'INSERT INTO verified_facts (id,identity,payload) VALUES (?,?,?) ON CONFLICT(identity) DO UPDATE SET payload=excluded.payload'
+          )
+          .run(result.id, identity, JSON.stringify(result));
+        this.saveMetadata('verified_facts', result.id, result);
+        this.touch();
+        return { fact: result, created: true };
+      })
+      .immediate();
   }
   searchFacts(
     prompt: string,
@@ -838,7 +872,7 @@ export class GraphStore {
     const candidates = this.records<VerifiedFact>('verified_facts')
       .filter((fact) => {
         if (
-          (fact.provenance === 'code' || fact.scope === 'view') &&
+          (fact.provenance !== 'user' || fact.scope === 'view') &&
           fact.viewIds.some((id) => !options.viewIds.includes(id))
         )
           return false;
@@ -1063,7 +1097,14 @@ export class GraphStore {
         this.restoreImportedIdentity('verified_links', link, saved);
       }
       for (const fact of data.facts ?? []) {
-        const saved = this.remember(
+        // An agent fact stays accepted only if the archive says it was accepted: the export
+        // carries status `verified` plus the `verifiedAt` stamp that only a review accept
+        // writes. Anything else (pending, stale, malformed) is imported as a proposal.
+        const acceptedImport =
+          fact.provenance === 'agent' &&
+          fact.status === 'verified' &&
+          Number.isSafeInteger(fact.verifiedAt);
+        const { fact: saved, created } = this.rememberWithOutcome(
           {
             ...fact,
             evidenceRefs: fact.evidence.map((e) => e.ref),
@@ -1076,9 +1117,12 @@ export class GraphStore {
               fact.scope === 'group' && access.groupIds?.includes(fact.scopeId)
                 ? fact.scopeId
                 : access.groupId
-          }
+          },
+          { acceptedImport }
         );
-        this.restoreImportedIdentity('verified_facts', fact, saved);
+        // A destination record that already held this agent text is left exactly as it was.
+        if (created || fact.provenance !== 'agent')
+          this.restoreImportedIdentity('verified_facts', fact, saved);
       }
     })();
   }

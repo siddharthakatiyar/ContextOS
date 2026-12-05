@@ -378,9 +378,13 @@ async function sweep(
             ? 'verified'
             : 'stale'
           : row.status === 'stale'
-            ? 'verified'
+            ? record.staleFrom === 'proposed'
+              ? 'proposed'
+              : 'verified'
             : row.status;
-        if (target !== row.status) transitionStatus(row.status, target);
+        // Revalidation restores an unreviewed proposal; only an explicit review accepts it.
+        if (target !== row.status && !(row.status === 'stale' && target === 'proposed'))
+          transitionStatus(row.status, target);
         item.status = target;
         if (moved)
           item.refs = evidence.map((e, i) => ({ from: record.evidence[i].ref, to: e.ref }));
@@ -392,6 +396,11 @@ async function sweep(
             staleReason: reason ?? null,
             verifiedAt: target === 'proposed' ? null : reason ? row.verified_at : now
           };
+          // Remember that an unreviewed proposal went stale, however it got there, so revalidation
+          // restores it to proposed; any other transition clears the marker.
+          if (target === 'stale' && (row.status === 'proposed' || record.staleFrom === 'proposed'))
+            updated.staleFrom = 'proposed';
+          else delete updated.staleFrom;
           if (!reason) {
             updated.evidence = evidence;
             if ('source' in updated) {

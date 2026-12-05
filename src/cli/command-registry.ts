@@ -4,6 +4,7 @@ export const commandRegistry: readonly (() => Promise<Command>)[] = [
   () => import('./commands/impact.js').then((m) => m.impactCommand),
   () => import('./commands/infra.js').then((m) => m.infraCommand),
   () => import('./commands/review.js').then((m) => m.reviewCommand),
+  () => import('./commands/remember.js').then((m) => m.rememberCommand),
   () => import('./commands/task.js').then((m) => m.taskCommand),
   () => import('./commands/backup.js').then((m) => m.backupCommand),
   () => import('./commands/init.js').then((m) => m.initCommand),

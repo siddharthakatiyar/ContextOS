@@ -44,7 +44,11 @@ export type DropReason =
   | 'promotion refused';
 
 export type SkipReason =
-  'user decision' | 'group scope needs a human' | 'not a graph record' | 'already promoted';
+  | 'user decision'
+  | 'group scope needs a human'
+  | 'not a graph record'
+  | 'already promoted'
+  | 'proposal still needs review';
 
 export interface PromoteOnMergeOptions extends Omit<KnowledgeReviewOptions, 'scope'> {
   /** Used to find the project and the target view; defaults to the view in cwd. */
@@ -279,6 +283,10 @@ export function promoteOnMerge(options: PromoteOnMergeOptions): PromoteOnMergeRe
           continue;
         }
         if (record.namespace === 'project') {
+          if (record.payload?.provenance === 'agent' && record.status === 'proposed') {
+            report.skipped.push({ ...summarize(record), reason: 'proposal still needs review' });
+            continue;
+          }
           report.alreadyPromoted++;
           continue;
         }
