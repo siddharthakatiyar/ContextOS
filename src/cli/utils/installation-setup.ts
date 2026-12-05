@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { verifiedDaemonProcess } from './daemon-process.js';
 export { verifiedDaemonProcess } from './daemon-process.js';
 import { WorkspaceRegistry } from '../../core/workspace/registry.js';
@@ -15,6 +16,7 @@ import {
   getActiveUpgradeToken,
   waitForUpgradeToFinish
 } from '../../core/updater/upgrade-lock.js';
+import { acquireSetupLease, tryAcquireSetupLease } from '../../core/updater/setup-lease.js';
 import { requestDaemon } from '../commands/upgrade.js';
 import { refreshProjectSetup } from '../commands/init.js';
 
@@ -35,6 +37,8 @@ export interface InstallationSetupOptions {
   index?: boolean;
   log?: (message: string) => void;
   preserveActiveClients?: boolean;
+  /** Test and benchmark hook: called at lock-acquired, lock-released and checkout-start. */
+  onPhase?: (event: 'lock-acquired' | 'lock-released' | 'checkout-start') => void | Promise<void>;
 }
 
 /** Discover only prior registrations and legacy state; never crawl the user's home. */
@@ -205,7 +209,66 @@ export async function stopInstallationDaemon(
   return true;
 }
 
-/** Run after a global install, or once on first use of a legacy project. */
+function writeStateAtomically(file: string, data: string): void {
+  const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    writePrivateStateFile(temporary, data);
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    try {
+      fs.rmSync(temporary, { force: true });
+    } catch {
+      /* Best effort. */
+    }
+    throw error;
+  }
+}
+
+/** Record finished checkouts without losing entries written by a concurrent setup process. */
+async function markCompleted(
+  stateFile: string,
+  revision: string,
+  roots: Iterable<string>
+): Promise<Set<string>> {
+  const lease = await acquireSetupLease(`state:${stateFile}`);
+  try {
+    const merged = readState(stateFile, revision);
+    for (const root of roots) merged.add(root);
+    writeStateAtomically(stateFile, JSON.stringify({ revision, roots: [...merged] }));
+    return merged;
+  } finally {
+    lease.release();
+  }
+}
+
+/** Release the global lock if the process is terminated while holding it. */
+function releaseLockOnTermination(release: () => void): () => void {
+  const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const handlers = signals.map((signal) => {
+    const handler = () => {
+      release();
+      process.removeListener(signal, handler);
+      // Keep the default behavior: terminate unless something else handles this signal.
+      if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+    };
+    process.on(signal, handler);
+    return [signal, handler] as const;
+  });
+  process.on('exit', release);
+  return () => {
+    for (const [signal, handler] of handlers) process.removeListener(signal, handler);
+    process.removeListener('exit', release);
+  };
+}
+
+/**
+ * Run after a global install, or once on first use of a legacy project.
+ *
+ * Two phases keep the global upgrade lock short. Under the lock (time independent of how much
+ * per-checkout work there is): stop old daemons and register any checkout that is missing. Outside it: per-checkout instruction/config refresh and optional
+ * indexing, guarded only by a per-project lease and recorded in the setup state file as each
+ * checkout finishes. That work is idempotent, so a process killed midway is simply redone.
+ */
 export async function upgradeExistingProjects(
   options: InstallationSetupOptions = {}
 ): Promise<InstallationSetupResult> {
@@ -213,6 +276,7 @@ export async function upgradeExistingProjects(
   if (process.env.CONTEXTOS_SKIP_SETUP === '1') return result;
   const log =
     options.log ?? ((message: string) => process.stderr.write(`[ContextOS] ${message}\n`));
+  const phase = options.onPhase ?? (() => undefined);
   const home = os.homedir();
   const stateHome = path.join(home, '.contextos');
   const stateFile = path.join(stateHome, 'installation-setup.json');
@@ -242,7 +306,10 @@ export async function upgradeExistingProjects(
     }
   }
   const token = lock?.token ?? inherited!;
+  const prepared: string[] = [];
+  const stopWatching = lock ? releaseLockOnTermination(lock.release) : undefined;
   try {
+    await phase('lock-acquired');
     // Another installer may have completed setup while this process waited.
     completed = readState(stateFile, revision);
     const remaining = roots.filter((root) => !completed.has(root));
@@ -277,35 +344,18 @@ export async function upgradeExistingProjects(
         return result;
       }
     }
+    // Registering a missing checkout is the only per-checkout work that must be serialised with
+    // daemon start-up, so it stays under the lock; the registry applies each registration
+    // atomically. Re-reading each project's worktrees from Git (reconcile) is not needed for
+    // that and runs per checkout below.
     const registry = new WorkspaceRegistry();
-    const runtime = new WorkspaceRuntime(registry);
     try {
-      for (const root of remaining) {
-        if (completed.has(root)) continue;
-        if (!fs.existsSync(root)) {
-          result.unavailable.push(root);
-          continue;
-        }
+      const present = remaining.filter((root) => fs.existsSync(root));
+      for (const root of remaining) if (!present.includes(root)) result.unavailable.push(root);
+      for (const root of present) {
         try {
-          let source = registry.active(root);
-          if (!source) source = registry.register(root);
-          else registry.reconcile();
-          const views = registry
-            .listAll()
-            .filter((view) => view.projectId === source.projectId && view.active);
-          const refreshed: string[] = [];
-          for (const view of views) {
-            if (!fs.existsSync(view.rootPath)) continue;
-            // Keep memberships and existing explicit MCP commands unchanged.
-            for (const warning of refreshProjectSetup(view.rootPath))
-              log(`${view.rootPath}: ${warning}`);
-            if (options.index) await runtime.get(view).index(false, log);
-            refreshed.push(view.rootPath);
-          }
-          for (const root of refreshed) completed.add(root);
-          completed.add(root);
-          result.updated.push(root);
-          writePrivateStateFile(stateFile, JSON.stringify({ revision, roots: [...completed] }));
+          if (!registry.active(root)) registry.register(root);
+          prepared.push(root);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           result.errors.push({ root, error: message });
@@ -313,15 +363,64 @@ export async function upgradeExistingProjects(
         }
       }
     } finally {
-      await runtime.close();
       registry.close();
     }
-    if (result.updated.length)
-      log(
-        `Updated ${result.updated.length} project checkout(s). ${options.index ? 'Indexing is complete.' : 'Indexes rebuild automatically on next use.'} Reconnect your coding agent to load refreshed tools.`
-      );
-    return result;
   } finally {
+    stopWatching?.();
     lock?.release();
+    await phase('lock-released');
   }
+  if (!prepared.length) return result;
+
+  // Per-checkout work, outside the global lock.
+  const registry = new WorkspaceRegistry();
+  const runtime = new WorkspaceRuntime(registry);
+  try {
+    for (const root of prepared) {
+      if (readState(stateFile, revision).has(root)) continue;
+      const source = registry.active(root);
+      if (!source) {
+        result.errors.push({ root, error: `Checkout is no longer registered: ${root}` });
+        log(`${root}: setup will retry on next use: Checkout is no longer registered`);
+        continue;
+      }
+      // Setup reconciles and refreshes every worktree of the project, so the lease is per project.
+      const lease = tryAcquireSetupLease(`project:${source.projectId}`);
+      // Another session is already setting this project up.
+      if (!lease) continue;
+      try {
+        if (readState(stateFile, revision).has(root)) continue;
+        await phase('checkout-start');
+        registry.reconcile(source.projectId);
+        const views = registry
+          .listAll()
+          .filter((view) => view.projectId === source.projectId && view.active);
+        const refreshed: string[] = [];
+        for (const view of views) {
+          if (!fs.existsSync(view.rootPath)) continue;
+          // Keep memberships and existing explicit MCP commands unchanged.
+          for (const warning of refreshProjectSetup(view.rootPath))
+            log(`${view.rootPath}: ${warning}`);
+          if (options.index) await runtime.get(view).index(false, log);
+          refreshed.push(view.rootPath);
+        }
+        await markCompleted(stateFile, revision, [...refreshed, root]);
+        result.updated.push(root);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        result.errors.push({ root, error: message });
+        log(`${root}: setup will retry on next use: ${message}`);
+      } finally {
+        lease.release();
+      }
+    }
+  } finally {
+    await runtime.close();
+    registry.close();
+  }
+  if (result.updated.length)
+    log(
+      `Updated ${result.updated.length} project checkout(s). ${options.index ? 'Indexing is complete.' : 'Indexes rebuild automatically on next use.'} Reconnect your coding agent to load refreshed tools.`
+    );
+  return result;
 }

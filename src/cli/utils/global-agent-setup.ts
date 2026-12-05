@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { writeFileAtomic } from '../../utils/atomic-write.js';
 import { MCP_SERVER_INSTRUCTIONS } from '../../mcp/instructions.js';
 import {
   AGENT_BLOCK_START,
@@ -184,7 +185,7 @@ export function enableGlobalAgentInstructions(
           validatePath(files[i]);
           fs.mkdirSync(path.dirname(files[i]), { recursive: true });
           validatePath(files[i]);
-          fs.writeFileSync(files[i], updated[i], { mode: 0o644 });
+          writeFileAtomic(files[i], updated[i], 0o644);
         }
       }
       files.forEach((file, index) => planned.set(file, updated[index]));

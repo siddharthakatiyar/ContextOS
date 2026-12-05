@@ -21,9 +21,7 @@
   },
   "generic": {
     "passCount": 1,
-    "passSet": [
-      "schema-chunks-fts"
-    ],
+    "passSet": ["schema-chunks-fts"],
     "avgTokens": 396.4642857142857
   }
 }
