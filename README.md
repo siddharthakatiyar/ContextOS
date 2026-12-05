@@ -136,6 +136,7 @@ contextos verify --fix
 contextos backup --out /path/to/new-backup
 contextos backup verify /path/to/new-backup
 contextos review list --status proposed
+contextos remember --project <name> --category lesson --text "..." --proposed --author <who> --task-id <id> --json
 contextos review accept <knowledge-id>
 contextos task list
 contextos task rollback <task-id> --dry-run
@@ -146,7 +147,7 @@ contextos infra list
 contextos impact --base main --json
 ```
 
-`backup` also supports `list`, `restore` (preview with `--dry-run`) and `prune --keep <N>`. `review` supports `show`, `reject` and `promote --to project|group`. Confirm task rollback with `--yes`; it preserves user decisions unless `--include-user` is supplied.
+`remember --proposed` lets agents and tools propose a fact from the command line; it is always saved as `proposed` (see [docs/REMEMBER_CLI.md](docs/REMEMBER_CLI.md)). `backup` also supports `list`, `restore` (preview with `--dry-run`) and `prune --keep <N>`. `review` supports `show`, `reject` and `promote --to project|group`. Confirm task rollback with `--yes`; it preserves user decisions unless `--include-user` is supplied.
 
 MCP agents use `ctx_review` to list/show or accept/reject/promote saved knowledge, and `ctx_impact` before changing exported symbols, API contracts or queue names. Impact reports cover recorded evidence and include partial-coverage caveats; an empty report cannot establish that a change is safe. Retrieval, link listing and tracing hide stale knowledge by default; use `include_stale` for diagnostics and `include_proposed` to include proposals. These options retain task and expiry isolation. Session notes are private temporary context.
 

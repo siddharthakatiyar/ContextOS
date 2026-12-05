@@ -61,7 +61,11 @@ export interface VerifiedFact extends KnowledgeMetadata {
   scope: 'view' | 'project' | 'group';
   scopeId: string;
   viewIds: string[];
-  provenance: 'code' | 'user';
+  /**
+   * `agent`: a proposal written through the CLI (`contextos remember`). Always `proposed` until a
+   * human accepts it; evidence is optional and never makes it verified.
+   */
+  provenance: 'code' | 'user' | 'agent';
   category?: string;
   evidence: Evidence[];
   createdAt: number;
@@ -767,6 +771,8 @@ export class GraphStore {
       throw new Error('Fact group is outside the selected group scope.');
     if (input.provenance === 'code' && !input.evidenceRefs?.length)
       throw new Error('Code-derived facts require source evidence.');
+    if (input.provenance === 'agent' && input.scope === 'group')
+      throw new Error('Agent proposals cannot be group scope; a human promotes them.');
     const evidence = [...new Set(input.evidenceRefs ?? [])].map((ref) => {
       const view = this.assertScope(ref, input.viewIds);
       const generation = input.expectedGenerations?.[view];
@@ -787,13 +793,22 @@ export class GraphStore {
     const old = this.db.prepare('SELECT * FROM verified_facts WHERE identity=?').get(identity) as
       { payload: string } | undefined;
     const previous = old ? this.decode<VerifiedFact>(old) : undefined;
+    // A proposal never replaces accepted knowledge or a user decision with the same text.
+    if (
+      input.provenance === 'agent' &&
+      previous &&
+      (previous.provenance !== 'agent' || previous.status !== 'proposed')
+    )
+      return previous;
     const now = Date.now();
     const result: VerifiedFact = {
       ...(input.identityKey ? { identityKey: input.identityKey } : {}),
       ...this.metadata(
         input.provenance === 'user'
           ? { ...input, status: input.status === 'stale' ? 'stale' : 'verified' }
-          : input
+          : input.provenance === 'agent'
+            ? { ...input, status: 'proposed' }
+            : input
       ),
       id: previous?.id ?? crypto.randomUUID(),
       content: input.content.trim(),
@@ -838,7 +853,7 @@ export class GraphStore {
     const candidates = this.records<VerifiedFact>('verified_facts')
       .filter((fact) => {
         if (
-          (fact.provenance === 'code' || fact.scope === 'view') &&
+          (fact.provenance !== 'user' || fact.scope === 'view') &&
           fact.viewIds.some((id) => !options.viewIds.includes(id))
         )
           return false;
