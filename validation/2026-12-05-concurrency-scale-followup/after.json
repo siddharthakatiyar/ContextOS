@@ -1,0 +1,464 @@
+{
+  "schema": 1,
+  "tool": "scripts/bench/concurrency-scale.mjs",
+  "startedAt": "2026-12-04T22:43:48.038Z",
+  "machine": {
+    "platform": "darwin arm64",
+    "osRelease": "25.6.0",
+    "cpuModel": "Apple M4",
+    "logicalCpus": 10,
+    "memoryGiB": 16,
+    "node": "v22.21.1",
+    "storage": "local SSD",
+    "loadAvgAtStart": [
+      5.93,
+      4.27,
+      4.16
+    ]
+  },
+  "options": {
+    "phases": [
+      "sessions"
+    ],
+    "repos": 30,
+    "worktrees": 8,
+    "seed": 42,
+    "indexConcurrency": [
+      1
+    ],
+    "clients": [
+      8,
+      16
+    ],
+    "transport": "stdio",
+    "ops": 20,
+    "mix": [
+      2,
+      1,
+      1
+    ],
+    "repeats": 1,
+    "groupReadEvery": 6,
+    "incrementalRepos": [
+      8,
+      32
+    ],
+    "edits": 3,
+    "workDir": "<scratch>/benchtmp-after",
+    "out": "<scratch>/out/after.json",
+    "keep": false
+  },
+  "fixtures": {
+    "repos": 30,
+    "worktrees": 13,
+    "checkouts": 43,
+    "totalFiles": 2792,
+    "totalSourceBytes": 3052672,
+    "filesPerRepo": {
+      "min": 8,
+      "p50": 48,
+      "p90": 154,
+      "max": 687
+    },
+    "generationMs": 3638
+  },
+  "index": [
+    {
+      "concurrency": 1,
+      "repos": 30,
+      "wallMs": 70243,
+      "perRepoWallMs": {
+        "n": 30,
+        "p50": 2178.3,
+        "p95": 3100.5,
+        "p99": 3843.7,
+        "max": 3843.7,
+        "mean": 2341.4
+      },
+      "perProcessPeakRssMiB": {
+        "max": 275,
+        "p50": 227
+      },
+      "checkoutsRegistered": 43,
+      "checkoutsExpected": 43,
+      "checkoutsReady": 43,
+      "indexedFiles": 3182,
+      "indexedChunks": 31499,
+      "failedFiles": 0,
+      "failedRepoAdds": 0,
+      "errors": [],
+      "dbBytes": 98479393,
+      "dbBytesPerIndexedFile": 30949,
+      "filesPerSecond": 45.3,
+      "sourceMiBPerSecond": 0.04,
+      "loadAvgBeforeAfter": [
+        [
+          5.62,
+          4.23,
+          4.15
+        ],
+        [
+          3.98,
+          3.97,
+          4.05
+        ]
+      ],
+      "slowestRepos": [
+        {
+          "tag": "r04",
+          "wallMs": 3844,
+          "files": 687
+        },
+        {
+          "tag": "r10",
+          "wallMs": 3101,
+          "files": 371
+        },
+        {
+          "tag": "r27",
+          "wallMs": 2917,
+          "files": 132
+        }
+      ]
+    }
+  ],
+  "firstUseSetupAfterRegistering": {
+    "checkoutsExpected": 43,
+    "checkoutsAfter": 43,
+    "checkoutsReady": 43,
+    "indexedFilesAfter": 3182,
+    "indexedChunksAfter": 31499,
+    "dbBytesAfter": 98518704,
+    "wallMs": 12327,
+    "peakRssMiB": 276,
+    "exitCode": 0
+  },
+  "sessions": [
+    {
+      "clients": 8,
+      "coldStart": [
+        {
+          "sessions": 8,
+          "wallMs": 10466,
+          "failed": 0,
+          "staleUpgradeLockLeftBehind": false,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        }
+      ],
+      "runs": [
+        {
+          "runId": "8x0-mx9knzq9",
+          "transport": "stdio",
+          "sessions": 8,
+          "sessionsRequested": 8,
+          "connectFailures": [],
+          "connectWallMs": 214,
+          "connectMs": {
+            "n": 8,
+            "p50": 197.4,
+            "p95": 202.7,
+            "p99": 202.7,
+            "max": 202.7,
+            "mean": 194.9
+          },
+          "opsAttempted": 160,
+          "opsOk": 160,
+          "opsFailed": 0,
+          "errorKinds": {},
+          "errorSamples": [],
+          "proxyStderrTail": [],
+          "staleGenerationRetries": 0,
+          "wallMs": 26806,
+          "throughputOpsPerSec": 6,
+          "writesPerSec": 3,
+          "latencyMs": {
+            "all": {
+              "n": 160,
+              "p50": 522,
+              "p95": 5872.1,
+              "p99": 9598.5,
+              "max": 9967.1,
+              "mean": 1328.4
+            },
+            "get_context:group": {
+              "n": 16,
+              "p50": 5872.1,
+              "p95": 9967.1,
+              "p99": 9967.1,
+              "max": 9967.1,
+              "mean": 7297
+            },
+            "get_context:view": {
+              "n": 64,
+              "p50": 607.5,
+              "p95": 3483.5,
+              "p99": 3851.8,
+              "max": 3851.8,
+              "mean": 892.4
+            },
+            "ctx_remember": {
+              "n": 40,
+              "p50": 350.3,
+              "p95": 1796.4,
+              "p99": 1847.2,
+              "max": 1847.2,
+              "mean": 506
+            },
+            "ctx_link": {
+              "n": 40,
+              "p50": 348,
+              "p95": 615.1,
+              "p99": 4888.8,
+              "max": 4888.8,
+              "mean": 460.8
+            }
+          },
+          "sqliteLockErrorsToClients": 0,
+          "daemonLogLockLines": 0,
+          "daemonLogLockSamples": [],
+          "daemonLogErrorLines": 0,
+          "daemonLogErrorSamples": [],
+          "writes": {
+            "attempted": {
+              "facts": 40,
+              "links": 40
+            },
+            "acknowledged": {
+              "facts": 40,
+              "links": 40
+            }
+          },
+          "verification": {
+            "facts": {
+              "acknowledged": 40,
+              "rowsInStore": 40,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "links": {
+              "acknowledged": 40,
+              "rowsInStore": 40,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "graphIntegrity": "ok"
+          },
+          "daemonAndProxies": {
+            "peakRssMiB": 869,
+            "meanCpuPercent": 96.2,
+            "peakCpuPercent": 319.59999999999997
+          },
+          "loadAvgBeforeAfter": [
+            [
+              4.9,
+              4.15,
+              4.11
+            ],
+            [
+              5.19,
+              4.32,
+              4.17
+            ]
+          ]
+        }
+      ],
+      "contention": {
+        "sessions": 8,
+        "identicalFactsExpectedRows": 5,
+        "factRowsInStore": 5,
+        "identicalLinksExpectedRows": 5,
+        "linkRowsInStore": 5,
+        "distinctFactIdsReturnedPerFact": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "distinctLinkIdsReturnedPerLink": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "errors": 0,
+        "errorKinds": {},
+        "errorSamples": []
+      }
+    },
+    {
+      "clients": 16,
+      "coldStart": [
+        {
+          "sessions": 16,
+          "wallMs": 14203,
+          "failed": 0,
+          "staleUpgradeLockLeftBehind": false,
+          "failedWithUpgradeLockError": 0,
+          "samples": []
+        }
+      ],
+      "runs": [
+        {
+          "runId": "16x0-mx9kphe8",
+          "transport": "stdio",
+          "sessions": 16,
+          "sessionsRequested": 16,
+          "connectFailures": [],
+          "connectWallMs": 394,
+          "connectMs": {
+            "n": 16,
+            "p50": 347.3,
+            "p95": 382.9,
+            "p99": 382.9,
+            "max": 382.9,
+            "mean": 349.9
+          },
+          "opsAttempted": 320,
+          "opsOk": 320,
+          "opsFailed": 0,
+          "errorKinds": {},
+          "errorSamples": [],
+          "proxyStderrTail": [],
+          "staleGenerationRetries": 0,
+          "wallMs": 39495,
+          "throughputOpsPerSec": 8.1,
+          "writesPerSec": 4.1,
+          "latencyMs": {
+            "all": {
+              "n": 320,
+              "p50": 671,
+              "p95": 9199.3,
+              "p99": 18318.5,
+              "max": 19671.1,
+              "mean": 1964.4
+            },
+            "get_context:group": {
+              "n": 32,
+              "p50": 8244.3,
+              "p95": 19608.1,
+              "p99": 19671.1,
+              "max": 19671.1,
+              "mean": 9398.5
+            },
+            "get_context:view": {
+              "n": 128,
+              "p50": 696.1,
+              "p95": 7272,
+              "p99": 9199.3,
+              "max": 11021.6,
+              "mean": 1535.7
+            },
+            "ctx_remember": {
+              "n": 80,
+              "p50": 666.3,
+              "p95": 2697.4,
+              "p99": 2837.8,
+              "max": 2837.8,
+              "mean": 930.7
+            },
+            "ctx_link": {
+              "n": 80,
+              "p50": 412.4,
+              "p95": 1076.7,
+              "p99": 7906.4,
+              "max": 7906.4,
+              "mean": 710.1
+            }
+          },
+          "sqliteLockErrorsToClients": 0,
+          "daemonLogLockLines": 0,
+          "daemonLogLockSamples": [],
+          "daemonLogErrorLines": 0,
+          "daemonLogErrorSamples": [],
+          "writes": {
+            "attempted": {
+              "facts": 80,
+              "links": 80
+            },
+            "acknowledged": {
+              "facts": 80,
+              "links": 80
+            }
+          },
+          "verification": {
+            "facts": {
+              "acknowledged": 80,
+              "rowsInStore": 80,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "links": {
+              "acknowledged": 80,
+              "rowsInStore": 80,
+              "lost": 0,
+              "duplicated": 0,
+              "persistedDespiteError": 0,
+              "unexpectedRows": 0,
+              "lostSamples": []
+            },
+            "graphIntegrity": "ok"
+          },
+          "daemonAndProxies": {
+            "peakRssMiB": 1192,
+            "meanCpuPercent": 102.8,
+            "peakCpuPercent": 625.1
+          },
+          "loadAvgBeforeAfter": [
+            [
+              5.25,
+              4.39,
+              4.2
+            ],
+            [
+              4.41,
+              4.31,
+              4.18
+            ]
+          ]
+        }
+      ],
+      "contention": {
+        "sessions": 16,
+        "identicalFactsExpectedRows": 5,
+        "factRowsInStore": 5,
+        "identicalLinksExpectedRows": 5,
+        "linkRowsInStore": 5,
+        "distinctFactIdsReturnedPerFact": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "distinctLinkIdsReturnedPerLink": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "errors": 0,
+        "errorKinds": {},
+        "errorSamples": []
+      }
+    }
+  ],
+  "finishedAt": "2026-12-04T22:47:46.122Z",
+  "loadAvgAtEnd": [
+    4.18,
+    4.26,
+    4.17
+  ]
+}

@@ -1,11 +1,13 @@
 import { startExpiryScheduler } from '../knowledge/expiry-scheduler.js';
 import { startVerificationScheduler } from '../verify/scheduler.js';
+import crypto from 'node:crypto';
 import net from 'net';
 import fs from 'fs';
 import path from 'path';
 import { WorkspaceRegistry } from '../workspace/registry.js';
 import { WorkspaceRuntime } from '../workspace/runtime.js';
 import { registerWorkspaceTools } from '../../mcp/workspace-tools.js';
+import { processCallScheduler } from '../../mcp/call-scheduler.js';
 import { withToolAnnotations } from '../../mcp/tool-annotations.js';
 import { DB } from '../storage/database.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -469,11 +471,15 @@ export class ContextOSDaemon {
       { instructions: MCP_SERVER_INSTRUCTIONS }
     );
 
+    // One scheduler session per connection; its queued calls are dropped when the socket closes.
+    const schedulerSession = crypto.randomUUID();
+
     // Register all tools for this specific MCP Server instance
     if (this.workspaceRuntime && this.activeRepoId) {
       registerWorkspaceTools(mcpServer, this.workspaceRuntime, {
         cwd: this.projectDir,
-        activeRepoId: this.activeRepoId
+        activeRepoId: this.activeRepoId,
+        schedulerSession
       });
     } else {
       const tools = withToolAnnotations(mcpServer);
@@ -495,6 +501,7 @@ export class ContextOSDaemon {
     mcpServer.connect(transport).catch(console.error);
 
     socket.on('close', () => {
+      processCallScheduler.dropSession(schedulerSession);
       this.connections--;
       this.clientSockets.delete(socket);
       if (this.connections <= 0) {

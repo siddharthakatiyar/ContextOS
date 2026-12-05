@@ -2,6 +2,8 @@ import { withSessionEnvironment } from '../core/knowledge/session-context.js';
 import { workspaceToolRegistry } from './tool-registry.js';
 import { withToolAnnotations } from './tool-annotations.js';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { processCallScheduler } from './call-scheduler.js';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -32,7 +34,10 @@ import { GraphStore } from '../core/knowledge/graph-store.js';
 import { createWorkspaceKnowledgeContext } from './tools/knowledge.js';
 import { ReadinessChangedError } from '../core/workspace/readiness.js';
 
-type Handler = (args: Record<string, unknown>) => Promise<CallToolResult>;
+type Handler = (
+  args: Record<string, unknown>,
+  extra?: { signal?: AbortSignal }
+) => Promise<CallToolResult>;
 type Definition = { name: string; description: string; schema: z.ZodRawShape; handler: Handler };
 type ObjectToolConfig = { description: string; inputSchema: z.ZodObject };
 function capture(register: (server: McpServer) => void): Definition[] {
@@ -65,30 +70,46 @@ export function createWorkspaceToolContext(
     activeRepoId?: string;
     workspace?: string;
     sessionEnvironment?: NodeJS.ProcessEnv;
+    /** Scheduler session id for this connection; generated when omitted. */
+    schedulerSession?: string;
   }
 ) {
   const originalServer = withToolAnnotations(server);
+  // Calls from this connection share one fairness queue; see call-scheduler.ts. The daemon passes the
+  // id so it can drop this connection's queued calls when the socket closes.
+  const schedulerSession = options.schedulerSession ?? crypto.randomUUID();
   const withWorkspaceContext =
     (name: string, handler: Handler): Handler =>
-    async (args) => {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          return await runtime.withSnapshot(() =>
-            options.sessionEnvironment
-              ? withSessionEnvironment(options.sessionEnvironment, () => handler(args))
-              : handler(args)
-          );
-        } catch (error) {
-          if (name !== 'get_context' || attempt > 0 || !(error instanceof ReadinessChangedError))
-            return failure(error);
-          // Leave the failed snapshot before waiting for startup watchers or
-          // retiring stale runtimes. Refresh may itself be waiting for readers.
-          try {
-            await runtime.refreshReadState();
-          } catch (refreshError) {
-            return failure(refreshError);
-          }
-        }
+    async (args, extra) => {
+      try {
+        return await processCallScheduler.run(
+          schedulerSession,
+          async () => {
+            // The retry keeps this call's scheduler slot instead of queueing again.
+            for (let attempt = 0; ; attempt++) {
+              try {
+                return await runtime.withSnapshot(() =>
+                  options.sessionEnvironment
+                    ? withSessionEnvironment(options.sessionEnvironment, () => handler(args))
+                    : handler(args)
+                );
+              } catch (error) {
+                if (
+                  name !== 'get_context' ||
+                  attempt > 0 ||
+                  !(error instanceof ReadinessChangedError)
+                )
+                  throw error;
+                // Leave the failed snapshot before waiting for startup watchers or
+                // retiring stale runtimes. Refresh may itself be waiting for readers.
+                await runtime.refreshReadState();
+              }
+            }
+          },
+          extra?.signal
+        );
+      } catch (error) {
+        return failure(error);
       }
     };
   server = {

@@ -425,21 +425,27 @@ export class WorkspaceRegistry {
     }));
   }
   project(selector: string): Project {
-    const direct = this.projects().find(
-      (p) => p.id === selector || p.name === selector || p.rootPath === canonical(selector)
+    const projects = this.projects();
+    // Same precedence as before: each project, in order, is checked against ID, name and path. The
+    // selector's real path is resolved lazily and at most once per call (it used to cost a synchronous
+    // realpath per project). Nothing is cached across calls, so a moved or re-linked checkout is never
+    // resolved from a stale entry.
+    let selectorRoot: string | undefined;
+    const selectorPath = () => (selectorRoot ??= canonical(selector));
+    const direct = projects.find(
+      (p) => p.id === selector || p.name === selector || p.rootPath === selectorPath()
     );
     if (direct) return direct;
-    const aliases = this.projects().filter((p) => path.basename(p.rootPath) === selector);
+    const aliases = projects.filter((p) => path.basename(p.rootPath) === selector);
     if (aliases.length > 1)
       throw new Error(
         `Ambiguous repository directory ${selector}; select a project ID or name: ${aliases.map((p) => p.name).join(', ')}`
       );
     if (aliases.length === 1) return aliases[0];
     const view = this.views().find(
-      (v) =>
-        v.repoId === selector || v.worktreeId === selector || v.rootPath === canonical(selector)
+      (v) => v.repoId === selector || v.worktreeId === selector || v.rootPath === selectorPath()
     );
-    const found = view && this.projects().find((p) => p.id === view.projectId);
+    const found = view && projects.find((p) => p.id === view.projectId);
     if (!found) {
       const distance = (a: string, b: string) => {
         let row = Array.from({ length: b.length + 1 }, (_, i) => i);

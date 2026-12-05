@@ -20,6 +20,7 @@ import {
 } from '../../utils/secure-state.js';
 import { MCP_SERVER_INSTRUCTIONS } from '../../mcp/instructions.js';
 import { registerWorkspaceTools } from '../../mcp/workspace-tools.js';
+import { processCallScheduler } from '../../mcp/call-scheduler.js';
 import { getPackageVersion } from '../../utils/version.js';
 import { getErrorMessage } from '../../utils/errors.js';
 import { verifiedDaemonProcess } from '../../cli/utils/daemon-process.js';
@@ -137,6 +138,7 @@ export class WorkspaceDaemon {
   }
   private connect(socket: net.Socket): void {
     let buffer = Buffer.alloc(0);
+    const schedulerSession = crypto.randomUUID();
     socket.setTimeout(5000, () => socket.destroy());
     const receive = async (data: Buffer) => {
       buffer = Buffer.concat([buffer, data]);
@@ -260,7 +262,8 @@ export class WorkspaceDaemon {
         registerWorkspaceTools(server, this.runtime, {
           cwd: setup.cwd ?? source.rootPath,
           workspace: workspace.name,
-          sessionEnvironment: setup.sessionEnvironment
+          sessionEnvironment: setup.sessionEnvironment,
+          schedulerSession
         });
         this.clients.set(socket, server);
         if (this.idleTimer) clearTimeout(this.idleTimer);
@@ -286,6 +289,8 @@ export class WorkspaceDaemon {
     socket.on('data', receive);
     socket.on('error', () => {});
     socket.on('close', () => {
+      // Calls this connection still has queued must not run for a client that is gone.
+      processCallScheduler.dropSession(schedulerSession);
       const server = this.clients.get(socket);
       this.clients.delete(socket);
       this.clientWorkspaces.delete(socket);
