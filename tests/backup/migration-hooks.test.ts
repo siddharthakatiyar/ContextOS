@@ -56,7 +56,7 @@ it.each([true, false])('snapshots a v7/legacy index before upgrading (versioned=
   oldIndex(file, version);
   const db = new DB(file);
   expect(db.getInstance().prepare('SELECT version FROM schema_version').get()).toEqual({
-    version: 8
+    version: 9
   });
   db.close();
   const [backup] = snapshots(file);
@@ -201,7 +201,7 @@ it('warns and continues a real index migration when the backup destination fails
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const db = new DB(file);
   expect(db.getInstance().prepare('SELECT version FROM schema_version').get()).toEqual({
-    version: 8
+    version: 9
   });
   db.close();
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('Pre-migration backup failed'));

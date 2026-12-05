@@ -36,7 +36,7 @@ describe('foundation knowledge migration', () => {
     try {
       applyMigrations(upgraded);
       applyMigrations(upgraded);
-      expect(upgraded.prepare('SELECT version FROM schema_version').get()).toEqual({ version: 8 });
+      expect(upgraded.prepare('SELECT version FROM schema_version').get()).toEqual({ version: 9 });
       expect(upgraded.prepare('SELECT * FROM knowledge_facts').get()).toMatchObject({
         ...before,
         status: 'verified',

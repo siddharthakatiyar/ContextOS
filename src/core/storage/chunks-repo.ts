@@ -2,6 +2,7 @@ import { Database } from 'better-sqlite3';
 import { Chunk, Layer, ChunkStats } from './types.js';
 import { sanitizeFTSQuery, sanitizeFTSTerm } from './fts-sanitizer.js';
 import { prepareCached } from './stmt-cache.js';
+import { FILE_STEM_KIND_RANK_SQL } from './schema.js';
 
 export interface ScoredChunk extends Chunk {
   score: number;
@@ -317,6 +318,57 @@ export class ChunksRepo {
   public findByFileStem(stem: string, limit: number = 20, opts?: QueryFilterOpts): Chunk[] {
     if (!stem || stem.length < 3) return [];
     const stemLower = stem.toLowerCase();
+    const fast = this.findByFileStemIndexed(stemLower, opts?.limit ?? limit, opts);
+    if (fast) return fast;
+    return this.findByFileStemScan(stemLower, limit, opts);
+  }
+
+  /**
+   * Rank-3 (exact) and rank-2 (prefix) matches come from the (file_stem NOCASE, kind_rank) index,
+   * best kind first, with early exit. Returns null when those tiers cannot fill the limit (or the
+   * stem is non-ASCII, where SQLite's ASCII-only LIKE and the FTS trigram folding could differ);
+   * the caller then runs the full scan, which yields exactly the original result.
+   */
+  private findByFileStemIndexed(
+    stemLower: string,
+    limit: number,
+    opts?: QueryFilterOpts
+  ): Chunk[] | null {
+    if ([...stemLower].some((ch) => ch.charCodeAt(0) > 0x7f) || !(limit > 0)) return null;
+    const layers = opts?.layers;
+    const layerSql =
+      layers && layers.length > 0 ? ` AND layer IN (${layers.map(() => '?').join(',')})` : '';
+    const layerParams = layers && layers.length > 0 ? layers : [];
+    const escaped = stemLower.replace(/[%_\\]/g, '\\$&');
+    const tiers: { where: string; params: unknown[] }[] = [
+      { where: 'file_stem = ? COLLATE NOCASE', params: [stemLower] },
+      {
+        where: `file_stem >= ? COLLATE NOCASE AND file_stem < ? COLLATE NOCASE
+          AND file_stem LIKE ? ESCAPE '\\' AND NOT (file_stem = ? COLLATE NOCASE)`,
+        params: [stemLower, stemLower + '\u{10FFFF}', escaped + '%', stemLower]
+      }
+    ];
+    const out: ChunkRow[] = [];
+    for (const tier of tiers) {
+      for (const kindRank of [2, 1, 0]) {
+        const remaining = limit - out.length;
+        if (remaining <= 0) break;
+        const sql = `SELECT * FROM chunks WHERE ${tier.where} AND (${FILE_STEM_KIND_RANK_SQL}) = ?${layerSql} LIMIT ?`;
+        out.push(
+          ...(prepareCached(this.db, sql).all(
+            ...tier.params,
+            kindRank,
+            ...layerParams,
+            remaining
+          ) as ChunkRow[])
+        );
+      }
+    }
+    if (out.length < limit) return null;
+    return out.map((row) => this.mapRow(row));
+  }
+
+  private findByFileStemScan(stemLower: string, limit: number, opts?: QueryFilterOpts): Chunk[] {
     const prefix = stemLower.replace(/[%_\\]/g, '\\$&') + '%';
     const contains = '%' + stemLower.replace(/[%_\\]/g, '\\$&') + '%';
     const dirUnix = '%/' + stemLower.replace(/[%_\\]/g, '\\$&') + '/%';

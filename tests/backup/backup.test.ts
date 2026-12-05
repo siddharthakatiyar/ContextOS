@@ -63,7 +63,7 @@ describe('online backup', () => {
     expect(
       result.manifest.databases
         .filter((d) => d.kind === 'indexes')
-        .every((d) => d.schemaVersion === 8)
+        .every((d) => d.schemaVersion === 9)
     ).toBe(true);
     expect(verifyBackup(result.directory).ok).toBe(true);
     expect(fs.readdirSync(result.directory).sort()).toEqual(

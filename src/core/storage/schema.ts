@@ -505,6 +505,24 @@ function migrateToV7(db: Database.Database): void {
   setSchemaVersion(db, 7);
 }
 
+/**
+ * Ordering key shared by ChunksRepo.findByFileStem and the v9 index below. The expression text
+ * is used verbatim in both places so SQLite can use the expression index.
+ */
+export const FILE_STEM_KIND_RANK_SQL = `CASE
+  WHEN source_file LIKE '%.test.%' OR source_file LIKE '%.spec.%' OR source_file LIKE '%/tests/%' THEN 0
+  WHEN symbol_kind IN ('function', 'method', 'class', 'struct') THEN 2
+  ELSE 1
+END`;
+
+/** Index for the indexed exact/prefix tiers of findByFileStem. Building it is the backfill. */
+function migrateToV9(db: Database.Database): void {
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_chunks_stem_kind ON chunks(file_stem COLLATE NOCASE, (${FILE_STEM_KIND_RANK_SQL}))`
+  );
+  setSchemaVersion(db, 9);
+}
+
 function migrateToV8(db: Database.Database): void {
   migrateKnowledgeColumns(db, ['knowledge_facts']);
   setSchemaVersion(db, 8);
@@ -517,7 +535,7 @@ export function applyMigrations(db: Database.Database) {
   const hasVersion = db
     .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_version'")
     .get();
-  if (hasFiles && (!hasVersion || getSchemaVersion(db) < 8)) backupBeforeMigration(db.name);
+  if (hasFiles && (!hasVersion || getSchemaVersion(db) < 9)) backupBeforeMigration(db.name);
   // First ensure schema_version table exists
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY);
@@ -645,6 +663,7 @@ export function applyMigrations(db: Database.Database) {
     }
     if (getSchemaVersion(db) === 6) migrateToV7(db);
     if (getSchemaVersion(db) === 7) migrateToV8(db);
+    if (getSchemaVersion(db) === 8) migrateToV9(db);
   });
 
   runMigrations();
