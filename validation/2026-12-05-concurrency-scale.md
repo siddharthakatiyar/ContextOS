@@ -296,15 +296,15 @@ Lock hold is the longest time `upgrade.lock` existed; session time is the slowes
 | 77        | 29,340 ms        | 34 ms           | 29,474 ms              | 7,738 ms              |
 
 (One run per row on a shared laptop; treat single digits of milliseconds as noise.) The hold used to grow by about
-0.38 s per checkout. It is now dominated by opening the registry and registering checkouts that are missing from it.
+0.38 s per checkout. It is now dominated by opening the registry and checking each checkout's registration. The benchmark pre-registers all 77 checkouts, so registering a missing checkout (which runs Git discovery under the lock) is not part of the 34 ms; the 2 ms lock polling also quantises very short holds.
 
 **What changed.** Under the lock: stop old daemons (a pid-file check per checkout) and register checkouts that are not
 yet in the registry. Outside it, per checkout: re-read that project's worktrees from Git (`reconcile(projectId)`, which
 was 2.4 s of the 2.5 s single-session hold at 40 checkouts when run once for the whole registry), refresh instruction and
-MCP config files, and index if requested. Each checkout is claimed with a short-lived lease
+MCP config files, and index if requested. Each project is claimed with a short-lived lease keyed by project, because the work reconciles and refreshes every worktree of the project
 (`~/.contextos/setup-leases/`), so concurrent sessions split the work instead of repeating it, and completion is merged
 into `installation-setup.json` under a small lease with an atomic rename. All of that work is idempotent, so the lease is
-an optimisation: a lease whose owner died is reclaimed, and the worst case of that race is one checkout refreshed twice.
+an optimisation: a lease whose owner died is reclaimed, and reclaiming renames the dead lease to a private tombstone and verifies its owner token before deleting it, so two reclaimers yield exactly one owner and the completion-record lease stays mutually exclusive. Instruction and config files are written by temp file and rename, so concurrent writers cannot truncate them.
 
 **Failure behaviour.** The global lock is released on SIGINT, SIGTERM and SIGHUP and at process exit (the earlier
 "lock left behind after a kill" lead). A SIGKILL while the lock is held still leaves it, as before, and needs the manual
@@ -312,7 +312,7 @@ removal the error message describes; the window is now milliseconds instead of t
 per-checkout work leaves only a dead lease and no completion record, so the next launch redoes that checkout.
 Regression tests: `tests/cli/first-use-concurrency.test.ts` (bounded hold and no lock during per-checkout work,
 parallel launches doing each checkout once with one registration, live and dead leases, SIGKILL mid-setup recovery,
-release on SIGTERM).
+release on SIGTERM, two worktrees of one project serialised on one lease, eight concurrent reclaimers of a dead lease yielding one owner, no lost completion entries).
 
 **Behaviour change.** A session no longer waits for another session's per-checkout refresh to finish. It returns once
 the checkouts it could claim are done, so a checkout claimed by a peer may still be refreshing for a few seconds.

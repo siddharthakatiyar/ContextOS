@@ -265,9 +265,8 @@ function releaseLockOnTermination(release: () => void): () => void {
  * Run after a global install, or once on first use of a legacy project.
  *
  * Two phases keep the global upgrade lock short. Under the lock (time independent of how much
- * per-checkout work there is): stop old daemons, reconcile the registry once and register any
- * checkout that is missing. Outside it: per-checkout instruction/config refresh and optional
- * indexing, guarded only by a per-checkout lease and recorded in the setup state file as each
+ * per-checkout work there is): stop old daemons and register any checkout that is missing. Outside it: per-checkout instruction/config refresh and optional
+ * indexing, guarded only by a per-project lease and recorded in the setup state file as each
  * checkout finishes. That work is idempotent, so a process killed midway is simply redone.
  */
 export async function upgradeExistingProjects(
@@ -378,14 +377,20 @@ export async function upgradeExistingProjects(
   const runtime = new WorkspaceRuntime(registry);
   try {
     for (const root of prepared) {
-      const lease = tryAcquireSetupLease(`checkout:${root}`);
-      // Another session is already setting this checkout up.
+      if (readState(stateFile, revision).has(root)) continue;
+      const source = registry.active(root);
+      if (!source) {
+        result.errors.push({ root, error: `Checkout is no longer registered: ${root}` });
+        log(`${root}: setup will retry on next use: Checkout is no longer registered`);
+        continue;
+      }
+      // Setup reconciles and refreshes every worktree of the project, so the lease is per project.
+      const lease = tryAcquireSetupLease(`project:${source.projectId}`);
+      // Another session is already setting this project up.
       if (!lease) continue;
       try {
         if (readState(stateFile, revision).has(root)) continue;
         await phase('checkout-start');
-        const source = registry.active(root);
-        if (!source) throw new Error(`Checkout is no longer registered: ${root}`);
         registry.reconcile(source.projectId);
         const views = registry
           .listAll()

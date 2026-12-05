@@ -40,6 +40,14 @@ describe('first-use setup under concurrency', () => {
     }
     registry.close();
   }
+  function projectIdOf(root: string): string {
+    const registry = new WorkspaceRegistry();
+    try {
+      return registry.active(root)!.projectId;
+    } finally {
+      registry.close();
+    }
+  }
   beforeEach(() => {
     temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-firstuse-')));
     home = path.join(temporary, 'home');
@@ -117,11 +125,11 @@ describe('first-use setup under concurrency', () => {
 
   it('skips a checkout leased by a live session and redoes one leased by a dead process', async () => {
     register(2);
-    const held = tryAcquireSetupLease(`checkout:${roots[0]}`)!;
+    const held = tryAcquireSetupLease(`project:${projectIdOf(roots[0])}`)!;
     const dead = spawnSync(process.execPath, ['-e', '0']);
     expect(dead.status).toBe(0);
     fs.writeFileSync(
-      setupLeasePath(`checkout:${roots[1]}`),
+      setupLeasePath(`project:${projectIdOf(roots[1])}`),
       JSON.stringify({ pid: dead.pid, token: 'x'.repeat(32), startedAt: Date.now() })
     );
     const result = await upgradeExistingProjects({ log: vi.fn() });
@@ -129,6 +137,102 @@ describe('first-use setup under concurrency', () => {
     expect(completedRoots()).not.toContain(roots[0]);
     held.release();
     expect((await upgradeExistingProjects({ log: vi.fn() })).updated).toEqual([roots[0]]);
+  });
+
+  it('serialises sessions on different worktrees of one project (lease is per project)', async () => {
+    const main = path.join(temporary, 'main');
+    fs.mkdirSync(main);
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.email=a@b.c', '-c', 'user.name=t', ...args], { cwd: main });
+    git('init', '-q');
+    git('commit', '-q', '--allow-empty', '-m', 'init');
+    const sibling = path.join(temporary, 'sibling');
+    git('worktree', 'add', '-q', sibling);
+    const registry = new WorkspaceRegistry();
+    registry.register(main);
+    registry.register(sibling);
+    registry.close();
+    roots.push(main, sibling);
+    expect(projectIdOf(main)).toBe(projectIdOf(sibling));
+
+    // A session working on `main` holds the project lease: a session on `sibling` must not touch
+    // the shared files, even though its own checkout has no lease of its own.
+    const held = tryAcquireSetupLease(`project:${projectIdOf(main)}`)!;
+    const skipped = await upgradeExistingProjects({ log: vi.fn() });
+    expect(skipped.updated).toEqual([]);
+    expect(fs.existsSync(path.join(sibling, 'AGENTS.md'))).toBe(false);
+    expect(fs.existsSync(path.join(main, 'AGENTS.md'))).toBe(false);
+    held.release();
+
+    // Racing sessions refresh each worktree once and leave intact files and no temp files.
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => upgradeExistingProjects({ log: vi.fn() }))
+    );
+    expect(results.flatMap((result) => result.errors)).toEqual([]);
+    expect(completedRoots().sort()).toEqual([main, sibling].sort());
+    for (const dir of [main, sibling]) {
+      expect(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8').length).toBeGreaterThan(0);
+      expect(fs.readdirSync(dir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    }
+  });
+
+  it('lets exactly one of many concurrent reclaimers take a dead lease', async () => {
+    const dead = spawnSync(process.execPath, ['-e', '0']);
+    const key = 'project:reclaim-race';
+    fs.mkdirSync(path.dirname(setupLeasePath(key)), { recursive: true });
+    fs.writeFileSync(
+      setupLeasePath(key),
+      JSON.stringify({ pid: dead.pid, token: 'd'.repeat(32), startedAt: Date.now() })
+    );
+    const go = path.join(temporary, 'go');
+    const lease = path.resolve('src/core/updater/setup-lease.ts');
+    const script = `import fs from 'node:fs';
+      import { tryAcquireSetupLease } from ${JSON.stringify(lease)};
+      while (!fs.existsSync(${JSON.stringify(go)})) {}
+      const owner = tryAcquireSetupLease(${JSON.stringify(key)});
+      fs.writeSync(1, owner ? 'OWNER' : 'NONE');
+      if (owner) await new Promise((resolve) => setTimeout(resolve, 2500));`;
+    const file = path.join(temporary, 'reclaim.mts');
+    fs.writeFileSync(file, script);
+    const outputs = Array.from({ length: 8 }, () => {
+      const child = spawn(TSX, [file], {
+        env: { ...process.env, HOME: home },
+        stdio: ['ignore', 'pipe', 'ignore']
+      });
+      return new Promise<string>((resolve) => {
+        let out = '';
+        child.stdout.on('data', (chunk: Buffer) => (out += chunk));
+        child.on('exit', () => resolve(out));
+      });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    fs.writeFileSync(go, '');
+    const seen = await Promise.all(outputs);
+    expect(seen.filter((out) => out === 'OWNER')).toHaveLength(1);
+    expect(seen.filter((out) => out === 'NONE')).toHaveLength(7);
+  }, 60_000);
+
+  it('does not delete a live lease that replaced the dead one it was about to reclaim', () => {
+    const key = 'project:replaced';
+    const file = setupLeasePath(key);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const dead = spawnSync(process.execPath, ['-e', '0']);
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ pid: dead.pid, token: 'd'.repeat(32), startedAt: Date.now() })
+    );
+    const first = tryAcquireSetupLease(key)!;
+    expect(first).toBeDefined();
+    // A second reclaimer that judged the old file dead must find the live lease instead.
+    expect(tryAcquireSetupLease(key)).toBeUndefined();
+    first.release();
+    expect(fs.readdirSync(path.dirname(file))).toEqual([]);
+  });
+
+  it('never loses a roots entry when many sessions record completion at once', async () => {
+    register(8);
+    await Promise.all(Array.from({ length: 8 }, () => upgradeExistingProjects({ log: vi.fn() })));
+    expect(completedRoots().sort()).toEqual([...roots].sort());
   });
 
   // tsx relays a child's fatal signal as a 128+n exit code.

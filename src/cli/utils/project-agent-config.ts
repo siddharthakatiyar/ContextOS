@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from '../../utils/atomic-write.js';
 import type { CursorMcpConfig } from '../../mcp/cursor/config-generator.js';
 import { enableGlobalAgentInstructions } from './global-agent-setup.js';
 
@@ -63,10 +64,10 @@ export function installProjectAgentConfigs(
       .join('\n');
     const stanza = `[mcp_servers.contextos]\ncommand = ${JSON.stringify(server.command)}\nargs = ${JSON.stringify(server.args)}\n\n[mcp_servers.contextos.env]\n${env}\n`;
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(
+    writeFileAtomic(
       file,
       `${old}${old && !old.endsWith('\n') ? '\n' : ''}${old ? '\n' : ''}${stanza}`,
-      { mode: 0o600 }
+      0o600
     );
     written.push(file);
     configured.push(file);
@@ -109,7 +110,7 @@ export function installProjectAgentConfigs(
           }
         }
       };
-      fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+      writeFileAtomic(file, `${JSON.stringify(config, null, 2)}\n`, 0o600);
       written.push(file);
     }
     configured.push(file);

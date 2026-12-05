@@ -64,13 +64,53 @@ function readRecord(file: string): LeaseRecord | undefined {
   return undefined;
 }
 
-function abandoned(file: string): boolean {
-  const record = readRecord(file);
-  if (record) return !alive(record.pid) || Date.now() - record.startedAt > MAX_LEASE_AGE_MS;
+/** What a reclaimer saw when it judged a lease abandoned. */
+interface StaleSnapshot {
+  token?: string;
+  ino: number;
+}
+
+function staleSnapshot(file: string): StaleSnapshot | undefined {
   try {
-    return Date.now() - fs.statSync(file).mtimeMs > UNREADABLE_GRACE_MS;
+    const record = readRecord(file);
+    const stat = fs.lstatSync(file);
+    if (record) {
+      return !alive(record.pid) || Date.now() - record.startedAt > MAX_LEASE_AGE_MS
+        ? { token: record.token, ino: stat.ino }
+        : undefined;
+    }
+    return Date.now() - stat.mtimeMs > UNREADABLE_GRACE_MS ? { ino: stat.ino } : undefined;
   } catch {
-    return false;
+    return undefined;
+  }
+}
+
+/**
+ * Remove the abandoned lease `seen` without ever deleting a live one. Deleting by path would let a
+ * slow reclaimer unlink the fresh lease another reclaimer created after removing the same dead
+ * file. Instead the file is renamed (atomically, so only one reclaimer wins a given file) to a
+ * private tombstone and its identity is verified; if it turns out not to be the lease that was
+ * judged dead, it is put back with link(), which never overwrites.
+ */
+function reclaim(file: string, seen: StaleSnapshot): void {
+  const tombstone = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.stale`;
+  try {
+    fs.renameSync(file, tombstone);
+  } catch {
+    return; // Someone else reclaimed it first.
+  }
+  try {
+    const record = readRecord(tombstone);
+    const same = seen.token !== undefined ? record?.token === seen.token : !record;
+    if (!same) {
+      try {
+        fs.linkSync(tombstone, file);
+      } catch {
+        /* A newer lease already exists; nothing safe left to restore. */
+      }
+    }
+  } finally {
+    fs.rmSync(tombstone, { force: true });
   }
 }
 
@@ -108,8 +148,9 @@ export function tryAcquireSetupLease(key: string): SetupLease | undefined {
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      if (!abandoned(file)) return undefined;
-      removePrivateStateFile(file);
+      const seen = staleSnapshot(file);
+      if (!seen) return undefined;
+      reclaim(file, seen);
     }
   }
   return undefined;

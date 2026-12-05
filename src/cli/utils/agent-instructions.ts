@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from '../../utils/atomic-write.js';
 import { MCP_SERVER_INSTRUCTIONS } from '../../mcp/instructions.js';
 
 export const AGENT_BLOCK_START = '<!-- contextos:managed:start -->';
@@ -99,7 +100,7 @@ export function installAgentInstructions(
   if (!hasAgentsImport(nextClaude)) nextClaude = appendSection(nextClaude, '@AGENTS.md');
   const agentsChanged = canWrite(file) && next !== previous;
   const claudeChanged = canWrite(claudeFile) && nextClaude !== previousClaude;
-  if (agentsChanged) fs.writeFileSync(file, next, { mode: 0o644 });
-  if (claudeChanged) fs.writeFileSync(claudeFile, nextClaude, { mode: 0o644 });
+  if (agentsChanged) writeFileAtomic(file, next, 0o644);
+  if (claudeChanged) writeFileAtomic(claudeFile, nextClaude, 0o644);
   return { file, changed: agentsChanged || claudeChanged };
 }
