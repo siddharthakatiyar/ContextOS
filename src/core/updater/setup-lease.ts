@@ -13,8 +13,7 @@ import {
  *
  * Unlike the global upgrade lock, a lease never blocks other sessions from starting: it only
  * keeps two setup processes from redoing the same checkout at the same time. Correctness does not
- * depend on it, so a dead owner's lease is reclaimed automatically (the race in doing so can at
- * worst cause one checkout to be set up twice, which is harmless).
+ * depend on it, so a dead owner's lease is reclaimed automatically, by exactly one reclaimer.
  */
 interface LeaseRecord {
   pid: number;
@@ -85,32 +84,45 @@ function staleSnapshot(file: string): StaleSnapshot | undefined {
   }
 }
 
+/** A reclaim guard older than this was left by a reclaimer that died inside the critical section. */
+const RECLAIM_GUARD_STALE_MS = 10_000;
+
 /**
- * Remove the abandoned lease `seen` without ever deleting a live one. Deleting by path would let a
- * slow reclaimer unlink the fresh lease another reclaimer created after removing the same dead
- * file. Instead the file is renamed (atomically, so only one reclaimer wins a given file) to a
- * private tombstone and its identity is verified; if it turns out not to be the lease that was
- * judged dead, it is put back with link(), which never overwrites.
+ * Remove the abandoned lease `seen` without ever deleting a live one, and so that only one of many
+ * concurrent reclaimers removes it. Reclaimers serialise on a guard file created with O_EXCL; the
+ * holder re-checks that the lease is still the very file judged dead (same inode and token) and only
+ * then unlinks it. While the dead file exists no new lease can be created (creation is O_EXCL), so the
+ * check-then-unlink cannot remove a live lease. Renaming a lease away and restoring it was racy: a
+ * third process could create a lease in the window, giving two owners.
  */
 function reclaim(file: string, seen: StaleSnapshot): void {
-  const tombstone = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.stale`;
+  const guard = `${file}.reclaim`;
+  let fd: number;
   try {
-    fs.renameSync(file, tombstone);
-  } catch {
-    return; // Someone else reclaimed it first.
-  }
-  try {
-    const record = readRecord(tombstone);
-    const same = seen.token !== undefined ? record?.token === seen.token : !record;
-    if (!same) {
-      try {
-        fs.linkSync(tombstone, file);
-      } catch {
-        /* A newer lease already exists; nothing safe left to restore. */
-      }
+    fd = fs.openSync(
+      guard,
+      fs.constants.O_WRONLY |
+        fs.constants.O_CREAT |
+        fs.constants.O_EXCL |
+        (fs.constants.O_NOFOLLOW ?? 0),
+      0o600
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return;
+    try {
+      if (Date.now() - fs.lstatSync(guard).mtimeMs > RECLAIM_GUARD_STALE_MS)
+        fs.rmSync(guard, { force: true });
+    } catch {
+      /* Already gone. */
     }
+    return; // Another reclaimer is handling it.
+  }
+  fs.closeSync(fd);
+  try {
+    const now = staleSnapshot(file);
+    if (now && now.ino === seen.ino && now.token === seen.token) fs.rmSync(file, { force: true });
   } finally {
-    fs.rmSync(tombstone, { force: true });
+    fs.rmSync(guard, { force: true });
   }
 }
 
