@@ -10,6 +10,8 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-09
+
 ### Security
 
 - `ctx_execute` now rejects `find -fprint`, `-fprint0`, `-fprintf` and `-fls`, and `tree -o`, which write files. `git branch` is limited to listing (no create, delete, move or upstream changes) and `tsc` is limited to `--noEmit` unless `execAllowRepoScripts` is enabled. git runs with `core.fsmonitor=false`, `--no-ext-diff` and `--no-textconv`, and `--ext-diff`, `--textconv` and `--no-index` are rejected.
