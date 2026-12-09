@@ -394,10 +394,15 @@ describe('knowledge freshness surfacing', { timeout: 30_000 }, () => {
           }),
         { timeout: 15_000, interval: 50 }
       );
-      expect(inspectKnowledgeFreshness(f.sources[0].rootPath, f.home)).toMatchObject({
-        status: 'warn',
-        details: { byStatus: { stale: 1 }, byReason: { 'file deleted': 1 } }
-      });
+      // The 100 ms sweep interval makes "sweep overdue" timing-sensitive on a slow runner: poll.
+      await vi.waitFor(
+        () =>
+          expect(inspectKnowledgeFreshness(f.sources[0].rootPath, f.home)).toMatchObject({
+            status: 'warn',
+            details: { byStatus: { stale: 1 }, byReason: { 'file deleted': 1 } }
+          }),
+        { timeout: 15_000, interval: 50 }
+      );
       fs.writeFileSync(chunk.source_file, original);
       await f.runtime.get(f.sources[0]).index();
       await vi.waitFor(
@@ -407,10 +412,14 @@ describe('knowledge freshness surfacing', { timeout: 30_000 }, () => {
           ).toEqual({ status: 'verified' }),
         { timeout: 15_000, interval: 50 }
       );
-      expect(inspectKnowledgeFreshness(f.sources[0].rootPath, f.home)).toMatchObject({
-        status: 'pass',
-        details: { byStatus: { verified: 1, stale: 0 } }
-      });
+      await vi.waitFor(
+        () =>
+          expect(inspectKnowledgeFreshness(f.sources[0].rootPath, f.home)).toMatchObject({
+            status: 'pass',
+            details: { byStatus: { verified: 1, stale: 0 } }
+          }),
+        { timeout: 15_000, interval: 50 }
+      );
     } finally {
       await scheduler.stop();
     }
