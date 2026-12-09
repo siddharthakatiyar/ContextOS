@@ -69,12 +69,12 @@ interface StaleSnapshot {
   ino: number;
 }
 
-function staleSnapshot(file: string): StaleSnapshot | undefined {
+function staleSnapshot(file: string, maxAgeMs = MAX_LEASE_AGE_MS): StaleSnapshot | undefined {
   try {
     const record = readRecord(file);
     const stat = fs.lstatSync(file);
     if (record) {
-      return !alive(record.pid) || Date.now() - record.startedAt > MAX_LEASE_AGE_MS
+      return !alive(record.pid) || Date.now() - record.startedAt > maxAgeMs
         ? { token: record.token, ino: stat.ino }
         : undefined;
     }
@@ -84,23 +84,18 @@ function staleSnapshot(file: string): StaleSnapshot | undefined {
   }
 }
 
-/** A reclaim guard older than this was left by a reclaimer that died inside the critical section. */
-const RECLAIM_GUARD_STALE_MS = 10_000;
-
 /**
- * Remove the abandoned lease `seen` without ever deleting a live one, and so that only one of many
- * concurrent reclaimers removes it. Reclaimers serialise on a guard file created with O_EXCL; the
- * holder re-checks that the lease is still the very file judged dead (same inode and token) and only
- * then unlinks it. While the dead file exists no new lease can be created (creation is O_EXCL), so the
- * check-then-unlink cannot remove a live lease. Renaming a lease away and restoring it was racy: a
- * third process could create a lease in the window, giving two owners.
+ * A reclaim guard is held for milliseconds; one whose holder is dead, or that is older than this even
+ * though its PID looks alive (PID reuse), was left by a reclaimer that died in the critical section.
  */
-function reclaim(file: string, seen: StaleSnapshot): void {
-  const guard = `${file}.reclaim`;
+const GUARD_MAX_AGE_MS = 60_000;
+
+/** Create `file` exclusively (O_EXCL) holding this process's record; false when it already exists. */
+function createRecord(file: string, token: string): boolean {
   let fd: number;
   try {
     fd = fs.openSync(
-      guard,
+      file,
       fs.constants.O_WRONLY |
         fs.constants.O_CREAT |
         fs.constants.O_EXCL |
@@ -108,21 +103,72 @@ function reclaim(file: string, seen: StaleSnapshot): void {
       0o600
     );
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return;
-    try {
-      if (Date.now() - fs.lstatSync(guard).mtimeMs > RECLAIM_GUARD_STALE_MS)
-        fs.rmSync(guard, { force: true });
-    } catch {
-      /* Already gone. */
-    }
-    return; // Another reclaimer is handling it.
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw error;
   }
-  fs.closeSync(fd);
+  try {
+    fs.writeFileSync(
+      fd,
+      JSON.stringify({ pid: process.pid, token, startedAt: Date.now() } satisfies LeaseRecord)
+    );
+  } finally {
+    fs.closeSync(fd);
+  }
+  return true;
+}
+
+/**
+ * Remove an abandoned guard without deleting a live one: rename it (atomically, so only one remover
+ * wins a given file) to a private tombstone, check it is the guard judged dead, and put it back with
+ * link() (which never overwrites) if it is not.
+ */
+function removeStaleGuard(guard: string, seen: StaleSnapshot): void {
+  const tombstone = `${guard}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.stale`;
+  try {
+    fs.renameSync(guard, tombstone);
+  } catch {
+    return; // Someone else removed it first.
+  }
+  try {
+    const record = readRecord(tombstone);
+    const same =
+      fs.lstatSync(tombstone).ino === seen.ino &&
+      (seen.token !== undefined ? record?.token === seen.token : !record);
+    if (!same) {
+      try {
+        fs.linkSync(tombstone, guard);
+      } catch {
+        /* A newer guard already exists. */
+      }
+    }
+  } finally {
+    fs.rmSync(tombstone, { force: true });
+  }
+}
+
+/**
+ * Remove the abandoned lease `seen` without ever deleting a live one, and so that only one of many
+ * concurrent reclaimers removes it. Reclaimers serialise on a guard file created with O_EXCL that
+ * records the holder; the holder re-checks that the lease is still the very file judged dead (same
+ * inode and token) and only then unlinks it. While the dead file exists no new lease can be created
+ * (creation is O_EXCL), so the check-then-unlink cannot remove a live lease. A guard is only taken
+ * over once its holder is dead (or after GUARD_MAX_AGE_MS), so a slow holder keeps it, and a holder
+ * releases only its own guard. Renaming the lease itself away and restoring it was racy: a third
+ * process could create a lease in that window, giving two owners.
+ */
+function reclaim(file: string, seen: StaleSnapshot): void {
+  const guard = `${file}.reclaim`;
+  const token = crypto.randomBytes(16).toString('hex');
+  if (!createRecord(guard, token)) {
+    const stale = staleSnapshot(guard, GUARD_MAX_AGE_MS);
+    if (stale) removeStaleGuard(guard, stale);
+    return; // Another reclaimer holds (or held) the guard; the caller retries.
+  }
   try {
     const now = staleSnapshot(file);
     if (now && now.ino === seen.ino && now.token === seen.token) fs.rmSync(file, { force: true });
   } finally {
-    fs.rmSync(guard, { force: true });
+    if (readRecord(guard)?.token === token) fs.rmSync(guard, { force: true });
   }
 }
 
@@ -133,23 +179,7 @@ export function tryAcquireSetupLease(key: string): SetupLease | undefined {
   assertNoSymlinkInPath(file);
   const token = crypto.randomBytes(16).toString('hex');
   for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const fd = fs.openSync(
-        file,
-        fs.constants.O_WRONLY |
-          fs.constants.O_CREAT |
-          fs.constants.O_EXCL |
-          (fs.constants.O_NOFOLLOW ?? 0),
-        0o600
-      );
-      try {
-        fs.writeFileSync(
-          fd,
-          JSON.stringify({ pid: process.pid, token, startedAt: Date.now() } satisfies LeaseRecord)
-        );
-      } finally {
-        fs.closeSync(fd);
-      }
+    if (createRecord(file, token)) {
       let released = false;
       return {
         release: () => {
@@ -158,12 +188,10 @@ export function tryAcquireSetupLease(key: string): SetupLease | undefined {
           if (readRecord(file)?.token === token) removePrivateStateFile(file);
         }
       };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      const seen = staleSnapshot(file);
-      if (!seen) return undefined;
-      reclaim(file, seen);
     }
+    const seen = staleSnapshot(file);
+    if (!seen) return undefined;
+    reclaim(file, seen);
   }
   return undefined;
 }
