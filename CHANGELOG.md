@@ -10,6 +10,10 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies: better-sqlite3 13.2.0 (from 12.10.0), chalk 6.0.1 (from 5.6.2) and glob 15 (from 14). All support the existing Node >=22.12.0 requirement.
+
 ### Security
 
 - `ctx_execute` now rejects `find -fprint`, `-fprint0`, `-fprintf` and `-fls`, and `tree -o`, which write files. `git branch` is limited to listing (no create, delete, move or upstream changes) and `tsc` is limited to `--noEmit` unless `execAllowRepoScripts` is enabled. git runs with `core.fsmonitor=false`, `--no-ext-diff` and `--no-textconv`, and `--ext-diff`, `--textconv` and `--no-index` are rejected.
