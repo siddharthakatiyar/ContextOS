@@ -14,8 +14,8 @@ The CycloneDX 1.5 SBOM combines the npm lockfile and the bundled grammar manifes
 npm sbom --sbom-format cyclonedx --package-lock-only | node scripts/generate-sbom.mjs > docs/sbom.cdx.json
 ```
 
-The current root package is `@siddharthakatiyar/contextos@1.3.1`; the `docs`
-workspace is `docs@1.3.1`. The lockfile contains 914 package locations (the
+The current root package is `@siddharthakatiyar/contextos@1.3.2`; the `docs`
+workspace is `docs@1.3.2`. The lockfile contains 914 package locations (the
 root project is excluded from that count), and the SBOM contains 925 component
 records plus 926 dependency records, including 12 bundled grammars. npm's SBOM writer omits license objects
 for the private workspace and for the `sqlite-vec` package entries; those
