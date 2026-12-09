@@ -211,68 +211,28 @@ describe('first-use setup under concurrency', () => {
     expect(seen.filter((out) => out === 'OWNER')).toHaveLength(1);
     expect(seen.filter((out) => out === 'NONE')).toHaveLength(7);
   }, 60_000);
-
-  it('lets exactly one of many concurrent reclaimers through a dead reclaim guard', async () => {
-    const dead = spawnSync(process.execPath, ['-e', '0']);
-    const key = 'project:reclaim-guard-race';
-    fs.mkdirSync(path.dirname(setupLeasePath(key)), { recursive: true });
-    fs.writeFileSync(
-      setupLeasePath(key),
-      JSON.stringify({ pid: dead.pid, token: 'd'.repeat(32), startedAt: Date.now() })
-    );
-    fs.writeFileSync(
-      `${setupLeasePath(key)}.reclaim`,
-      JSON.stringify({ pid: dead.pid, token: 'g'.repeat(32), startedAt: Date.now() })
-    );
-    const go = path.join(temporary, 'go');
-    const lease = path.resolve('src/core/updater/setup-lease.ts');
-    const script = `import fs from 'node:fs';
-      import { tryAcquireSetupLease } from ${JSON.stringify(lease)};
-      while (!fs.existsSync(${JSON.stringify(go)})) {}
-      const owner = tryAcquireSetupLease(${JSON.stringify(key)});
-      fs.writeSync(1, owner ? 'OWNER' : 'NONE');
-      if (owner) await new Promise((resolve) => setTimeout(resolve, 2500));`;
-    const file = path.join(temporary, 'reclaim.mts');
-    fs.writeFileSync(file, script);
-    const outputs = Array.from({ length: 8 }, () => {
-      const child = spawn(TSX, [file], {
-        env: { ...process.env, HOME: home },
-        stdio: ['ignore', 'pipe', 'ignore']
-      });
-      return new Promise<string>((resolve) => {
-        let out = '';
-        child.stdout.on('data', (chunk: Buffer) => (out += chunk));
-        child.on('exit', () => resolve(out));
-      });
-    });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    fs.writeFileSync(go, '');
-    const seen = await Promise.all(outputs);
-    expect(seen.filter((out) => out === 'OWNER')).toHaveLength(1);
-    expect(seen.filter((out) => out === 'NONE')).toHaveLength(7);
-  }, 60_000);
-
-  it('takes over a reclaim guard left by a dead reclaimer at once, but never a live one', () => {
-    const key = 'project:guard';
+  it('waits for a live reclaimer and is never wedged by a dead one', () => {
+    const key = 'project:reclaim-lock';
     const file = setupLeasePath(key);
-    const guard = `${file}.reclaim`;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const dead = spawnSync(process.execPath, ['-e', '0']);
-    const record = (pid: number, token: string) =>
-      JSON.stringify({ pid, token, startedAt: Date.now() });
-    fs.writeFileSync(file, record(dead.pid!, 'd'.repeat(32)));
-    // A live reclaimer (this process) holds the guard: nobody may take the dead lease meanwhile.
-    fs.writeFileSync(guard, record(process.pid, 'g'.repeat(32)));
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ pid: dead.pid, token: 'd'.repeat(32), startedAt: Date.now() })
+    );
+    // Another reclaimer is inside its critical section: the dead lease is left alone meanwhile.
+    const holder = new Database(path.join(home, '.contextos', 'setup-reclaim.db'));
+    holder.exec('BEGIN IMMEDIATE');
     expect(tryAcquireSetupLease(key)).toBeUndefined();
-    expect(JSON.parse(fs.readFileSync(guard, 'utf8')).token).toBe('g'.repeat(32));
-    // Its holder died: the guard and the dead lease are cleared and the lease taken, with no wait.
-    fs.writeFileSync(guard, record(dead.pid!, 'h'.repeat(32)));
+    expect(fs.existsSync(file)).toBe(true);
+    // Once it is gone (a crash releases the lock the same way), the lease is reclaimed.
+    holder.exec('COMMIT');
+    holder.close();
     const lease = tryAcquireSetupLease(key)!;
     expect(lease).toBeDefined();
-    expect(fs.existsSync(guard)).toBe(false);
     lease.release();
     expect(fs.readdirSync(path.dirname(file))).toEqual([]);
-  });
+  }, 30_000);
 
   it('does not delete a live lease that replaced the dead one it was about to reclaim', () => {
     const key = 'project:replaced';

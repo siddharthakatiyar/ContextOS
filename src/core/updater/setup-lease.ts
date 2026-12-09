@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import Database from 'better-sqlite3';
 import {
   assertNoSymlinkInPath,
   ensurePrivateStateDir,
@@ -13,7 +14,8 @@ import {
  *
  * Unlike the global upgrade lock, a lease never blocks other sessions from starting: it only
  * keeps two setup processes from redoing the same checkout at the same time. Correctness does not
- * depend on it, so a dead owner's lease is reclaimed automatically, by exactly one reclaimer.
+ * depend on it, so a dead owner's lease is reclaimed automatically, by exactly one reclaimer
+ * (serialised on an SQLite lock; see reclaim()).
  */
 interface LeaseRecord {
   pid: number;
@@ -69,12 +71,12 @@ interface StaleSnapshot {
   ino: number;
 }
 
-function staleSnapshot(file: string, maxAgeMs = MAX_LEASE_AGE_MS): StaleSnapshot | undefined {
+function staleSnapshot(file: string): StaleSnapshot | undefined {
   try {
     const record = readRecord(file);
     const stat = fs.lstatSync(file);
     if (record) {
-      return !alive(record.pid) || Date.now() - record.startedAt > maxAgeMs
+      return !alive(record.pid) || Date.now() - record.startedAt > MAX_LEASE_AGE_MS
         ? { token: record.token, ino: stat.ino }
         : undefined;
     }
@@ -83,12 +85,6 @@ function staleSnapshot(file: string, maxAgeMs = MAX_LEASE_AGE_MS): StaleSnapshot
     return undefined;
   }
 }
-
-/**
- * A reclaim guard is held for milliseconds; one whose holder is dead, or that is older than this even
- * though its PID looks alive (PID reuse), was left by a reclaimer that died in the critical section.
- */
-const GUARD_MAX_AGE_MS = 60_000;
 
 /** Create `file` exclusively (O_EXCL) holding this process's record; false when it already exists. */
 function createRecord(file: string, token: string): boolean {
@@ -117,58 +113,41 @@ function createRecord(file: string, token: string): boolean {
   return true;
 }
 
-/**
- * Remove an abandoned guard without deleting a live one: rename it (atomically, so only one remover
- * wins a given file) to a private tombstone, check it is the guard judged dead, and put it back with
- * link() (which never overwrites) if it is not.
- */
-function removeStaleGuard(guard: string, seen: StaleSnapshot): void {
-  const tombstone = `${guard}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.stale`;
-  try {
-    fs.renameSync(guard, tombstone);
-  } catch {
-    return; // Someone else removed it first.
-  }
-  try {
-    const record = readRecord(tombstone);
-    const same =
-      fs.lstatSync(tombstone).ino === seen.ino &&
-      (seen.token !== undefined ? record?.token === seen.token : !record);
-    if (!same) {
-      try {
-        fs.linkSync(tombstone, guard);
-      } catch {
-        /* A newer guard already exists. */
-      }
-    }
-  } finally {
-    fs.rmSync(tombstone, { force: true });
-  }
+/** How long a reclaimer waits for another reclaimer's critical section before giving up this attempt. */
+const RECLAIM_LOCK_TIMEOUT_MS = 2_000;
+
+function reclaimLockPath(): string {
+  return path.join(os.homedir(), '.contextos', 'setup-reclaim.db');
 }
 
 /**
  * Remove the abandoned lease `seen` without ever deleting a live one, and so that only one of many
- * concurrent reclaimers removes it. Reclaimers serialise on a guard file created with O_EXCL that
- * records the holder; the holder re-checks that the lease is still the very file judged dead (same
- * inode and token) and only then unlinks it. While the dead file exists no new lease can be created
- * (creation is O_EXCL), so the check-then-unlink cannot remove a live lease. A guard is only taken
- * over once its holder is dead (or after GUARD_MAX_AGE_MS), so a slow holder keeps it, and a holder
- * releases only its own guard. Renaming the lease itself away and restoring it was racy: a third
- * process could create a lease in that window, giving two owners.
+ * concurrent reclaimers removes it. Reclaimers serialise on an SQLite write lock (BEGIN IMMEDIATE),
+ * which the operating system releases when its holder exits, so a crashed or paused reclaimer can
+ * neither wedge reclaiming nor be overtaken. The holder re-checks that the lease is still the very
+ * file judged dead (same inode and token) and only then unlinks it; while the dead file exists no new
+ * lease can be created (creation is O_EXCL), so the check-then-unlink cannot remove a live lease.
+ * File-based reclaiming (rename away and restore, or a guard file) always left a window in which a
+ * third process could create a lease, giving two owners.
  */
 function reclaim(file: string, seen: StaleSnapshot): void {
-  const guard = `${file}.reclaim`;
-  const token = crypto.randomBytes(16).toString('hex');
-  if (!createRecord(guard, token)) {
-    const stale = staleSnapshot(guard, GUARD_MAX_AGE_MS);
-    if (stale) removeStaleGuard(guard, stale);
-    return; // Another reclaimer holds (or held) the guard; the caller retries.
+  let db: Database.Database | undefined;
+  try {
+    db = new Database(reclaimLockPath(), { timeout: RECLAIM_LOCK_TIMEOUT_MS });
+    db.exec('BEGIN IMMEDIATE');
+  } catch {
+    db?.close();
+    return; // Another reclaimer is busy (or the lock is unavailable); the caller retries or gives up.
   }
   try {
     const now = staleSnapshot(file);
     if (now && now.ino === seen.ino && now.token === seen.token) fs.rmSync(file, { force: true });
   } finally {
-    if (readRecord(guard)?.token === token) fs.rmSync(guard, { force: true });
+    try {
+      db.exec('COMMIT');
+    } finally {
+      db.close();
+    }
   }
 }
 
