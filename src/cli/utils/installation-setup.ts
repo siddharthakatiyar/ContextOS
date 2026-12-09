@@ -385,7 +385,16 @@ export async function upgradeExistingProjects(
         continue;
       }
       // Setup reconciles and refreshes every worktree of the project, so the lease is per project.
-      const lease = tryAcquireSetupLease(`project:${source.projectId}`);
+      let lease: ReturnType<typeof tryAcquireSetupLease>;
+      try {
+        lease = tryAcquireSetupLease(`project:${source.projectId}`);
+      } catch (error) {
+        // An abandoned lease that cannot be reclaimed: report it rather than skip silently forever.
+        const message = error instanceof Error ? error.message : String(error);
+        result.errors.push({ root, error: message });
+        log(`${root}: setup will retry on next use: ${message}`);
+        continue;
+      }
       // Another session is already setting this project up.
       if (!lease) continue;
       try {

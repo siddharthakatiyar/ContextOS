@@ -144,6 +144,23 @@ describe('first-use setup under concurrency', () => {
     expect((await upgradeExistingProjects({ log: vi.fn() })).updated).toEqual([roots[0]]);
   });
 
+  it('reports a checkout whose abandoned lease cannot be reclaimed and still does the others', async () => {
+    register(2);
+    const dead = spawnSync(process.execPath, ['-e', '0']);
+    const leaseFile = setupLeasePath(`project:${projectIdOf(roots[0])}`);
+    fs.mkdirSync(path.dirname(leaseFile), { recursive: true });
+    fs.writeFileSync(
+      leaseFile,
+      JSON.stringify({ pid: dead.pid, token: 'x'.repeat(32), startedAt: Date.now() })
+    );
+    fs.mkdirSync(path.join(home, '.contextos', 'setup-reclaim.db'));
+    const result = await upgradeExistingProjects({ log: vi.fn() });
+    expect(result.updated).toEqual([roots[1]]);
+    expect(result.errors).toEqual([
+      expect.objectContaining({ root: roots[0], error: expect.stringContaining('reclaim lock') })
+    ]);
+  });
+
   it('serialises sessions on different worktrees of one project (lease is per project)', async () => {
     const main = path.join(temporary, 'main');
     fs.mkdirSync(main);
@@ -239,7 +256,7 @@ describe('first-use setup under concurrency', () => {
     expect(fs.readdirSync(path.dirname(file))).toEqual([]);
   }, 30_000);
 
-  it('recreates a corrupt reclaim lock and reports an unusable one instead of timing out', async () => {
+  it('reports a corrupt or unusable reclaim lock at once instead of waiting or skipping', async () => {
     const key = 'project:reclaim-db';
     const file = setupLeasePath(key);
     const lockDb = path.join(home, '.contextos', 'setup-reclaim.db');
@@ -251,7 +268,11 @@ describe('first-use setup under concurrency', () => {
         JSON.stringify({ pid: dead.pid, token: 'd'.repeat(32), startedAt: Date.now() })
       );
     plantDead();
+    // A corrupt lock is left for the owner (deleting it by path could remove a live one): fail fast.
     fs.writeFileSync(lockDb, 'not a database '.repeat(100));
+    expect(() => tryAcquireSetupLease(key)).toThrow(SetupLeaseUnavailableError);
+    expect(fs.existsSync(lockDb)).toBe(true);
+    fs.rmSync(lockDb, { force: true });
     const lease = await acquireSetupLease(key, 5_000);
     lease.release();
     expect(fs.existsSync(file)).toBe(false);

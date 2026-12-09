@@ -141,9 +141,8 @@ let lastUnavailable: string | undefined;
  * File-based reclaiming (rename away and restore, or a guard file) always left a window in which a
  * third process could create a lease, giving two owners.
  *
- * Never throws. A corrupt lock database is removed so the next attempt recreates it (a process still
- * holding the old file's lock is then not serialised against the new one; corruption of a database
- * that never stores data is not expected in practice). An unopenable one reports `unavailable`.
+ * Never throws. A lock database that cannot be opened or locked for any reason other than another
+ * reclaimer holding it reports `unavailable`, and is left for the owner to remove.
  */
 function reclaim(file: string, seen: StaleSnapshot): ReclaimResult {
   const lockFile = reclaimLockPath();
@@ -160,11 +159,13 @@ function reclaim(file: string, seen: StaleSnapshot): ReclaimResult {
     }
     const code = String((error as { code?: unknown }).code ?? '');
     if (code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED') return 'busy';
-    if (code === 'SQLITE_NOTADB' || code === 'SQLITE_CORRUPT') {
-      for (const suffix of ['', '-journal']) fs.rmSync(`${lockFile}${suffix}`, { force: true });
-      return 'busy';
-    }
-    lastUnavailable = `${lockFile}: ${code || (error as Error).message}`;
+    // Anything else (unopenable, corrupt, a symlink) needs the owner: deleting a lock file by path
+    // here could remove a valid one another process just recreated and is holding.
+    lastUnavailable = `${lockFile}: ${code || (error as Error).message}${
+      code === 'SQLITE_NOTADB' || code === 'SQLITE_CORRUPT'
+        ? ' (it holds no data: remove it while no ContextOS process runs)'
+        : ''
+    }`;
     return 'unavailable';
   }
   let result: ReclaimResult = 'done';
@@ -179,7 +180,11 @@ function reclaim(file: string, seen: StaleSnapshot): ReclaimResult {
     } catch {
       /* Nothing was written; closing releases the lock. */
     }
-    db.close();
+    try {
+      db.close();
+    } catch {
+      /* The lock is released when the handle goes away. */
+    }
   }
   return result;
 }
@@ -213,9 +218,22 @@ function attemptLease(key: string): { lease?: SetupLease; unavailable: boolean }
   return { unavailable: false };
 }
 
-/** Take the lease for `key`, or return undefined while a live process holds it. Never blocks long. */
+/**
+ * Take the lease for `key`, or return undefined while a live process holds it (or another session is
+ * reclaiming an abandoned one). Never blocks long. Throws SetupLeaseUnavailableError when an abandoned
+ * lease can never be reclaimed because the reclaim lock is unusable, so callers do not mistake it for
+ * a live owner forever.
+ */
 export function tryAcquireSetupLease(key: string): SetupLease | undefined {
-  return attemptLease(key).lease;
+  const { lease, unavailable } = attemptLease(key);
+  if (unavailable) throw unavailableError(key);
+  return lease;
+}
+
+function unavailableError(key: string): SetupLeaseUnavailableError {
+  return new SetupLeaseUnavailableError(
+    `Cannot reclaim abandoned setup lease ${key}: the reclaim lock is unavailable (${lastUnavailable}).`
+  );
 }
 
 /** Wait for a lease that guards a millisecond-scale read-modify-write. */
@@ -224,10 +242,7 @@ export async function acquireSetupLease(key: string, timeoutMs = 10_000): Promis
   for (;;) {
     const { lease, unavailable } = attemptLease(key);
     if (lease) return lease;
-    if (unavailable)
-      throw new SetupLeaseUnavailableError(
-        `Cannot reclaim abandoned setup lease ${key}: the reclaim lock is unavailable (${lastUnavailable}).`
-      );
+    if (unavailable) throw unavailableError(key);
     if (Date.now() >= deadline) throw new Error(`Timed out waiting for setup lease ${key}.`);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
