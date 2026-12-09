@@ -6,7 +6,12 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { upgradeExistingProjects } from '../../src/cli/utils/installation-setup.js';
 import { WorkspaceRegistry } from '../../src/core/workspace/registry.js';
-import { setupLeasePath, tryAcquireSetupLease } from '../../src/core/updater/setup-lease.js';
+import {
+  acquireSetupLease,
+  SetupLeaseUnavailableError,
+  setupLeasePath,
+  tryAcquireSetupLease
+} from '../../src/core/updater/setup-lease.js';
 
 const SRC = path.resolve('src/cli/utils/installation-setup.ts');
 const TSX = path.resolve('node_modules/.bin/tsx');
@@ -139,6 +144,23 @@ describe('first-use setup under concurrency', () => {
     expect((await upgradeExistingProjects({ log: vi.fn() })).updated).toEqual([roots[0]]);
   });
 
+  it('reports a checkout whose abandoned lease cannot be reclaimed and still does the others', async () => {
+    register(2);
+    const dead = spawnSync(process.execPath, ['-e', '0']);
+    const leaseFile = setupLeasePath(`project:${projectIdOf(roots[0])}`);
+    fs.mkdirSync(path.dirname(leaseFile), { recursive: true });
+    fs.writeFileSync(
+      leaseFile,
+      JSON.stringify({ pid: dead.pid, token: 'x'.repeat(32), startedAt: Date.now() })
+    );
+    fs.mkdirSync(path.join(home, '.contextos', 'setup-reclaim.db'));
+    const result = await upgradeExistingProjects({ log: vi.fn() });
+    expect(result.updated).toEqual([roots[1]]);
+    expect(result.errors).toEqual([
+      expect.objectContaining({ root: roots[0], error: expect.stringContaining('reclaim lock') })
+    ]);
+  });
+
   it('serialises sessions on different worktrees of one project (lease is per project)', async () => {
     const main = path.join(temporary, 'main');
     fs.mkdirSync(main);
@@ -211,6 +233,58 @@ describe('first-use setup under concurrency', () => {
     expect(seen.filter((out) => out === 'OWNER')).toHaveLength(1);
     expect(seen.filter((out) => out === 'NONE')).toHaveLength(7);
   }, 60_000);
+  it('waits for a live reclaimer and is never wedged by a dead one', () => {
+    const key = 'project:reclaim-lock';
+    const file = setupLeasePath(key);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const dead = spawnSync(process.execPath, ['-e', '0']);
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ pid: dead.pid, token: 'd'.repeat(32), startedAt: Date.now() })
+    );
+    // Another reclaimer is inside its critical section: the dead lease is left alone meanwhile.
+    const holder = new Database(path.join(home, '.contextos', 'setup-reclaim.db'));
+    holder.exec('BEGIN IMMEDIATE');
+    expect(tryAcquireSetupLease(key)).toBeUndefined();
+    expect(fs.existsSync(file)).toBe(true);
+    // Once it is gone (a crash releases the lock the same way), the lease is reclaimed.
+    holder.exec('COMMIT');
+    holder.close();
+    const lease = tryAcquireSetupLease(key)!;
+    expect(lease).toBeDefined();
+    lease.release();
+    expect(fs.readdirSync(path.dirname(file))).toEqual([]);
+  }, 30_000);
+
+  it('reports a corrupt or unusable reclaim lock at once instead of waiting or skipping', async () => {
+    const key = 'project:reclaim-db';
+    const file = setupLeasePath(key);
+    const lockDb = path.join(home, '.contextos', 'setup-reclaim.db');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const dead = spawnSync(process.execPath, ['-e', '0']);
+    const plantDead = () =>
+      fs.writeFileSync(
+        file,
+        JSON.stringify({ pid: dead.pid, token: 'd'.repeat(32), startedAt: Date.now() })
+      );
+    plantDead();
+    // A corrupt lock is left for the owner (deleting it by path could remove a live one): fail fast.
+    fs.writeFileSync(lockDb, 'not a database '.repeat(100));
+    expect(() => tryAcquireSetupLease(key)).toThrow(SetupLeaseUnavailableError);
+    expect(fs.existsSync(lockDb)).toBe(true);
+    fs.rmSync(lockDb, { force: true });
+    const lease = await acquireSetupLease(key, 5_000);
+    lease.release();
+    expect(fs.existsSync(file)).toBe(false);
+    // A lock path that can never be opened fails fast with a clear error.
+    plantDead();
+    fs.rmSync(lockDb, { force: true });
+    fs.mkdirSync(lockDb);
+    const started = Date.now();
+    await expect(acquireSetupLease(key, 5_000)).rejects.toBeInstanceOf(SetupLeaseUnavailableError);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(fs.existsSync(file)).toBe(true);
+  });
 
   it('does not delete a live lease that replaced the dead one it was about to reclaim', () => {
     const key = 'project:replaced';

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import Database from 'better-sqlite3';
 import {
   assertNoSymlinkInPath,
   ensurePrivateStateDir,
@@ -13,8 +14,8 @@ import {
  *
  * Unlike the global upgrade lock, a lease never blocks other sessions from starting: it only
  * keeps two setup processes from redoing the same checkout at the same time. Correctness does not
- * depend on it, so a dead owner's lease is reclaimed automatically (the race in doing so can at
- * worst cause one checkout to be set up twice, which is harmless).
+ * depend on it, so a dead owner's lease is reclaimed automatically, by exactly one reclaimer
+ * (serialised on an SQLite lock; see reclaim()).
  */
 interface LeaseRecord {
   pid: number;
@@ -85,83 +86,163 @@ function staleSnapshot(file: string): StaleSnapshot | undefined {
   }
 }
 
-/**
- * Remove the abandoned lease `seen` without ever deleting a live one. Deleting by path would let a
- * slow reclaimer unlink the fresh lease another reclaimer created after removing the same dead
- * file. Instead the file is renamed (atomically, so only one reclaimer wins a given file) to a
- * private tombstone and its identity is verified; if it turns out not to be the lease that was
- * judged dead, it is put back with link(), which never overwrites.
- */
-function reclaim(file: string, seen: StaleSnapshot): void {
-  const tombstone = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.stale`;
+/** Create `file` exclusively (O_EXCL) holding this process's record; false when it already exists. */
+function createRecord(file: string, token: string): boolean {
+  let fd: number;
   try {
-    fs.renameSync(file, tombstone);
-  } catch {
-    return; // Someone else reclaimed it first.
+    fd = fs.openSync(
+      file,
+      fs.constants.O_WRONLY |
+        fs.constants.O_CREAT |
+        fs.constants.O_EXCL |
+        (fs.constants.O_NOFOLLOW ?? 0),
+      0o600
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw error;
   }
   try {
-    const record = readRecord(tombstone);
-    const same = seen.token !== undefined ? record?.token === seen.token : !record;
-    if (!same) {
-      try {
-        fs.linkSync(tombstone, file);
-      } catch {
-        /* A newer lease already exists; nothing safe left to restore. */
-      }
-    }
+    fs.writeFileSync(
+      fd,
+      JSON.stringify({ pid: process.pid, token, startedAt: Date.now() } satisfies LeaseRecord)
+    );
   } finally {
-    fs.rmSync(tombstone, { force: true });
+    fs.closeSync(fd);
   }
+  return true;
 }
 
-/** Take the lease for `key`, or return undefined while a live process holds it. */
-export function tryAcquireSetupLease(key: string): SetupLease | undefined {
+/**
+ * The reclaim critical section is a stat, a read and an unlink (well under a millisecond), so a
+ * short synchronous busy wait is enough; a longer wait happens asynchronously in acquireSetupLease.
+ */
+const RECLAIM_LOCK_TIMEOUT_MS = 50;
+
+function reclaimLockPath(): string {
+  return path.join(os.homedir(), '.contextos', 'setup-reclaim.db');
+}
+
+/** Why a reclaim attempt did not remove the lease: busy is transient, unavailable is not. */
+type ReclaimResult = 'done' | 'busy' | 'unavailable';
+
+/** Thrown by acquireSetupLease when abandoned leases cannot be reclaimed at all. */
+export class SetupLeaseUnavailableError extends Error {}
+
+let lastUnavailable: string | undefined;
+
+/**
+ * Remove the abandoned lease `seen` without ever deleting a live one, and so that only one of many
+ * concurrent reclaimers removes it. Reclaimers serialise on an SQLite write lock (BEGIN IMMEDIATE),
+ * which the operating system releases when its holder exits, so a crashed or paused reclaimer can
+ * neither wedge reclaiming nor be overtaken. The holder re-checks that the lease is still the very
+ * file judged dead (same inode and token) and only then unlinks it; while the dead file exists no new
+ * lease can be created (creation is O_EXCL), so the check-then-unlink cannot remove a live lease.
+ * File-based reclaiming (rename away and restore, or a guard file) always left a window in which a
+ * third process could create a lease, giving two owners.
+ *
+ * Never throws. A lock database that cannot be opened or locked for any reason other than another
+ * reclaimer holding it reports `unavailable`, and is left for the owner to remove.
+ */
+function reclaim(file: string, seen: StaleSnapshot): ReclaimResult {
+  const lockFile = reclaimLockPath();
+  let db: Database.Database | undefined;
+  try {
+    assertNoSymlinkInPath(lockFile);
+    db = new Database(lockFile, { timeout: RECLAIM_LOCK_TIMEOUT_MS });
+    db.exec('BEGIN IMMEDIATE');
+  } catch (error) {
+    try {
+      db?.close();
+    } catch {
+      /* Already unusable. */
+    }
+    const code = String((error as { code?: unknown }).code ?? '');
+    if (code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED') return 'busy';
+    // Anything else (unopenable, corrupt, a symlink) needs the owner: deleting a lock file by path
+    // here could remove a valid one another process just recreated and is holding.
+    lastUnavailable = `${lockFile}: ${code || (error as Error).message}${
+      code === 'SQLITE_NOTADB' || code === 'SQLITE_CORRUPT'
+        ? ' (it holds no data: remove it while no ContextOS process runs)'
+        : ''
+    }`;
+    return 'unavailable';
+  }
+  let result: ReclaimResult = 'done';
+  try {
+    const now = staleSnapshot(file);
+    if (now && now.ino === seen.ino && now.token === seen.token) fs.rmSync(file, { force: true });
+  } catch {
+    result = 'busy'; // Could not remove it this time; the caller may try again later.
+  } finally {
+    try {
+      db.exec('COMMIT');
+    } catch {
+      /* Nothing was written; closing releases the lock. */
+    }
+    try {
+      db.close();
+    } catch {
+      /* The lock is released when the handle goes away. */
+    }
+  }
+  return result;
+}
+
+/** The lease attempt, and whether abandoned leases could not be reclaimed at all. */
+function attemptLease(key: string): { lease?: SetupLease; unavailable: boolean } {
   const file = setupLeasePath(key);
   ensurePrivateStateDir(path.dirname(file));
   assertNoSymlinkInPath(file);
   const token = crypto.randomBytes(16).toString('hex');
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const fd = fs.openSync(
-        file,
-        fs.constants.O_WRONLY |
-          fs.constants.O_CREAT |
-          fs.constants.O_EXCL |
-          (fs.constants.O_NOFOLLOW ?? 0),
-        0o600
-      );
-      try {
-        fs.writeFileSync(
-          fd,
-          JSON.stringify({ pid: process.pid, token, startedAt: Date.now() } satisfies LeaseRecord)
-        );
-      } finally {
-        fs.closeSync(fd);
-      }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (createRecord(file, token)) {
       let released = false;
       return {
-        release: () => {
-          if (released) return;
-          released = true;
-          if (readRecord(file)?.token === token) removePrivateStateFile(file);
+        unavailable: false,
+        lease: {
+          release: () => {
+            if (released) return;
+            released = true;
+            if (readRecord(file)?.token === token) removePrivateStateFile(file);
+          }
         }
       };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      const seen = staleSnapshot(file);
-      if (!seen) return undefined;
-      reclaim(file, seen);
     }
+    const seen = staleSnapshot(file);
+    if (!seen) return { unavailable: false };
+    const result = reclaim(file, seen);
+    // Busy: another reclaimer is on it; let the caller come back rather than spin here.
+    if (result !== 'done') return { unavailable: result === 'unavailable' };
   }
-  return undefined;
+  return { unavailable: false };
+}
+
+/**
+ * Take the lease for `key`, or return undefined while a live process holds it (or another session is
+ * reclaiming an abandoned one). Never blocks long. Throws SetupLeaseUnavailableError when an abandoned
+ * lease can never be reclaimed because the reclaim lock is unusable, so callers do not mistake it for
+ * a live owner forever.
+ */
+export function tryAcquireSetupLease(key: string): SetupLease | undefined {
+  const { lease, unavailable } = attemptLease(key);
+  if (unavailable) throw unavailableError(key);
+  return lease;
+}
+
+function unavailableError(key: string): SetupLeaseUnavailableError {
+  return new SetupLeaseUnavailableError(
+    `Cannot reclaim abandoned setup lease ${key}: the reclaim lock is unavailable (${lastUnavailable}).`
+  );
 }
 
 /** Wait for a lease that guards a millisecond-scale read-modify-write. */
 export async function acquireSetupLease(key: string, timeoutMs = 10_000): Promise<SetupLease> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const lease = tryAcquireSetupLease(key);
+    const { lease, unavailable } = attemptLease(key);
     if (lease) return lease;
+    if (unavailable) throw unavailableError(key);
     if (Date.now() >= deadline) throw new Error(`Timed out waiting for setup lease ${key}.`);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
