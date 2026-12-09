@@ -6,7 +6,12 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { upgradeExistingProjects } from '../../src/cli/utils/installation-setup.js';
 import { WorkspaceRegistry } from '../../src/core/workspace/registry.js';
-import { setupLeasePath, tryAcquireSetupLease } from '../../src/core/updater/setup-lease.js';
+import {
+  acquireSetupLease,
+  SetupLeaseUnavailableError,
+  setupLeasePath,
+  tryAcquireSetupLease
+} from '../../src/core/updater/setup-lease.js';
 
 const SRC = path.resolve('src/cli/utils/installation-setup.ts');
 const TSX = path.resolve('node_modules/.bin/tsx');
@@ -233,6 +238,32 @@ describe('first-use setup under concurrency', () => {
     lease.release();
     expect(fs.readdirSync(path.dirname(file))).toEqual([]);
   }, 30_000);
+
+  it('recreates a corrupt reclaim lock and reports an unusable one instead of timing out', async () => {
+    const key = 'project:reclaim-db';
+    const file = setupLeasePath(key);
+    const lockDb = path.join(home, '.contextos', 'setup-reclaim.db');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const dead = spawnSync(process.execPath, ['-e', '0']);
+    const plantDead = () =>
+      fs.writeFileSync(
+        file,
+        JSON.stringify({ pid: dead.pid, token: 'd'.repeat(32), startedAt: Date.now() })
+      );
+    plantDead();
+    fs.writeFileSync(lockDb, 'not a database '.repeat(100));
+    const lease = await acquireSetupLease(key, 5_000);
+    lease.release();
+    expect(fs.existsSync(file)).toBe(false);
+    // A lock path that can never be opened fails fast with a clear error.
+    plantDead();
+    fs.rmSync(lockDb, { force: true });
+    fs.mkdirSync(lockDb);
+    const started = Date.now();
+    await expect(acquireSetupLease(key, 5_000)).rejects.toBeInstanceOf(SetupLeaseUnavailableError);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(fs.existsSync(file)).toBe(true);
+  });
 
   it('does not delete a live lease that replaced the dead one it was about to reclaim', () => {
     const key = 'project:replaced';

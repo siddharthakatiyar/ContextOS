@@ -113,12 +113,23 @@ function createRecord(file: string, token: string): boolean {
   return true;
 }
 
-/** How long a reclaimer waits for another reclaimer's critical section before giving up this attempt. */
-const RECLAIM_LOCK_TIMEOUT_MS = 2_000;
+/**
+ * The reclaim critical section is a stat, a read and an unlink (well under a millisecond), so a
+ * short synchronous busy wait is enough; a longer wait happens asynchronously in acquireSetupLease.
+ */
+const RECLAIM_LOCK_TIMEOUT_MS = 50;
 
 function reclaimLockPath(): string {
   return path.join(os.homedir(), '.contextos', 'setup-reclaim.db');
 }
+
+/** Why a reclaim attempt did not remove the lease: busy is transient, unavailable is not. */
+type ReclaimResult = 'done' | 'busy' | 'unavailable';
+
+/** Thrown by acquireSetupLease when abandoned leases cannot be reclaimed at all. */
+export class SetupLeaseUnavailableError extends Error {}
+
+let lastUnavailable: string | undefined;
 
 /**
  * Remove the abandoned lease `seen` without ever deleting a live one, and so that only one of many
@@ -129,58 +140,94 @@ function reclaimLockPath(): string {
  * lease can be created (creation is O_EXCL), so the check-then-unlink cannot remove a live lease.
  * File-based reclaiming (rename away and restore, or a guard file) always left a window in which a
  * third process could create a lease, giving two owners.
+ *
+ * Never throws. A corrupt lock database is removed so the next attempt recreates it (a process still
+ * holding the old file's lock is then not serialised against the new one; corruption of a database
+ * that never stores data is not expected in practice). An unopenable one reports `unavailable`.
  */
-function reclaim(file: string, seen: StaleSnapshot): void {
+function reclaim(file: string, seen: StaleSnapshot): ReclaimResult {
+  const lockFile = reclaimLockPath();
   let db: Database.Database | undefined;
   try {
-    db = new Database(reclaimLockPath(), { timeout: RECLAIM_LOCK_TIMEOUT_MS });
+    assertNoSymlinkInPath(lockFile);
+    db = new Database(lockFile, { timeout: RECLAIM_LOCK_TIMEOUT_MS });
     db.exec('BEGIN IMMEDIATE');
-  } catch {
-    db?.close();
-    return; // Another reclaimer is busy (or the lock is unavailable); the caller retries or gives up.
+  } catch (error) {
+    try {
+      db?.close();
+    } catch {
+      /* Already unusable. */
+    }
+    const code = String((error as { code?: unknown }).code ?? '');
+    if (code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED') return 'busy';
+    if (code === 'SQLITE_NOTADB' || code === 'SQLITE_CORRUPT') {
+      for (const suffix of ['', '-journal']) fs.rmSync(`${lockFile}${suffix}`, { force: true });
+      return 'busy';
+    }
+    lastUnavailable = `${lockFile}: ${code || (error as Error).message}`;
+    return 'unavailable';
   }
+  let result: ReclaimResult = 'done';
   try {
     const now = staleSnapshot(file);
     if (now && now.ino === seen.ino && now.token === seen.token) fs.rmSync(file, { force: true });
+  } catch {
+    result = 'busy'; // Could not remove it this time; the caller may try again later.
   } finally {
     try {
       db.exec('COMMIT');
-    } finally {
-      db.close();
+    } catch {
+      /* Nothing was written; closing releases the lock. */
     }
+    db.close();
   }
+  return result;
 }
 
-/** Take the lease for `key`, or return undefined while a live process holds it. */
-export function tryAcquireSetupLease(key: string): SetupLease | undefined {
+/** The lease attempt, and whether abandoned leases could not be reclaimed at all. */
+function attemptLease(key: string): { lease?: SetupLease; unavailable: boolean } {
   const file = setupLeasePath(key);
   ensurePrivateStateDir(path.dirname(file));
   assertNoSymlinkInPath(file);
   const token = crypto.randomBytes(16).toString('hex');
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     if (createRecord(file, token)) {
       let released = false;
       return {
-        release: () => {
-          if (released) return;
-          released = true;
-          if (readRecord(file)?.token === token) removePrivateStateFile(file);
+        unavailable: false,
+        lease: {
+          release: () => {
+            if (released) return;
+            released = true;
+            if (readRecord(file)?.token === token) removePrivateStateFile(file);
+          }
         }
       };
     }
     const seen = staleSnapshot(file);
-    if (!seen) return undefined;
-    reclaim(file, seen);
+    if (!seen) return { unavailable: false };
+    const result = reclaim(file, seen);
+    // Busy: another reclaimer is on it; let the caller come back rather than spin here.
+    if (result !== 'done') return { unavailable: result === 'unavailable' };
   }
-  return undefined;
+  return { unavailable: false };
+}
+
+/** Take the lease for `key`, or return undefined while a live process holds it. Never blocks long. */
+export function tryAcquireSetupLease(key: string): SetupLease | undefined {
+  return attemptLease(key).lease;
 }
 
 /** Wait for a lease that guards a millisecond-scale read-modify-write. */
 export async function acquireSetupLease(key: string, timeoutMs = 10_000): Promise<SetupLease> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const lease = tryAcquireSetupLease(key);
+    const { lease, unavailable } = attemptLease(key);
     if (lease) return lease;
+    if (unavailable)
+      throw new SetupLeaseUnavailableError(
+        `Cannot reclaim abandoned setup lease ${key}: the reclaim lock is unavailable (${lastUnavailable}).`
+      );
     if (Date.now() >= deadline) throw new Error(`Timed out waiting for setup lease ${key}.`);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
