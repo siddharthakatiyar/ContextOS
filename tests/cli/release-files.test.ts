@@ -48,7 +48,7 @@ it('ships consistent 1.3.2 metadata and generated project/global guidance', asyn
       agentInstructionsBlock()
     );
     for (const block of [agentInstructionsBlock(), globalInstructionsBlock()]) {
-      expect(block).toContain('instructions v1.3.1');
+      expect(block).toContain('instructions v1.3.2');
       for (const term of [
         'ctx_review',
         'ctx_impact',
