@@ -96,11 +96,17 @@ export function installAgentInstructions(
   const previous = readInstructions(file);
   const previousClaude = readInstructions(claudeFile);
   const next = rewriteManagedInstructions(previous, agentInstructionsBlock());
-  let nextClaude = rewriteManagedInstructions(previousClaude, '');
-  if (!hasAgentsImport(nextClaude)) nextClaude = appendSection(nextClaude, '@AGENTS.md');
   const agentsChanged = canWrite(file) && next !== previous;
-  const claudeChanged = canWrite(claudeFile) && nextClaude !== previousClaude;
   if (agentsChanged) writeFileAtomic(file, next, 0o644);
+  // Move the section out of CLAUDE.md only once AGENTS.md carries it; otherwise keep it there.
+  const agentsManaged = agentsChanged || previous.includes(AGENT_BLOCK_START);
+  let nextClaude = rewriteManagedInstructions(
+    previousClaude,
+    agentsManaged ? '' : agentInstructionsBlock()
+  );
+  if (agentsManaged && !hasAgentsImport(nextClaude))
+    nextClaude = appendSection(nextClaude, '@AGENTS.md');
+  const claudeChanged = canWrite(claudeFile) && nextClaude !== previousClaude;
   if (claudeChanged) writeFileAtomic(claudeFile, nextClaude, 0o644);
   return { file, changed: agentsChanged || claudeChanged };
 }

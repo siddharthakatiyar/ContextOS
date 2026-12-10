@@ -13,6 +13,7 @@ import { daemonCommand } from '../../src/cli/commands/daemon.js';
 import { WorkspaceDaemon } from '../../src/core/workspace/daemon.js';
 import { WorkspaceRegistry } from '../../src/core/workspace/registry.js';
 import { verifiedDaemonProcess } from '../../src/cli/utils/daemon-process.js';
+import * as version from '../../src/utils/version.js';
 
 vi.mock('../../src/cli/utils/daemon-process.js', () => ({ verifiedDaemonProcess: vi.fn() }));
 
@@ -126,6 +127,23 @@ describe('daemon start replacement', () => {
     await rejected;
     expect(signals.filter((signal) => signal !== 0)).toEqual(['SIGTERM']);
     expect(WorkspaceDaemon.prototype.start).not.toHaveBeenCalled();
+  });
+
+  it('refuses to start when the installed package changed after the process started', async () => {
+    version.loadedPackageVersion();
+    vi.spyOn(version, 'getPackageVersion').mockReturnValue('99.0.0');
+    await expect(
+      daemonCommand.parseAsync(['node', 'contextos', 'start', '--group', 'payments'])
+    ).rejects.toThrow('ContextOS 99.0.0 was installed while this process was starting');
+    expect(signals).toEqual([]);
+    expect(WorkspaceDaemon.prototype.start).not.toHaveBeenCalled();
+  });
+
+  it('accepts matching installed and loaded versions', () => {
+    expect(() => version.assertInstalledVersionUnchanged('1.3.2', '1.3.2')).not.toThrow();
+    expect(() => version.assertInstalledVersionUnchanged('1.3.3', '1.3.2')).toThrow(
+      'refusing to run a mix of both versions'
+    );
   });
 
   it('does not signal an unverified PID or start another daemon', async () => {

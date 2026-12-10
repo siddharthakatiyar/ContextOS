@@ -118,4 +118,33 @@ describe('managed agent guidance', () => {
     expect(fs.readFileSync(path.join(root, other), 'utf8')).toBe('Keep unchanged.\n');
     expect(fs.existsSync(path.join(root, 'missing-target.md'))).toBe(false);
   });
+  it('keeps the section in CLAUDE.md when AGENTS.md is not written', () => {
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), `Before\n${agentInstructionsBlock()}\nAfter\n`);
+    fs.writeFileSync(path.join(root, 'AGENTS.md'), 'User-owned shared guidance.\n');
+    const agents = path.join(root, 'AGENTS.md');
+    expect(installAgentInstructions(root, (file) => file !== agents).changed).toBe(false);
+    expect(fs.readFileSync(agents, 'utf8')).toBe('User-owned shared guidance.\n');
+    const claude = fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
+    expect(claude).toBe(`Before\n${agentInstructionsBlock()}\nAfter\n`);
+    expect(claude).not.toContain('@AGENTS.md');
+  });
+
+  it('writes the section to CLAUDE.md when only AGENTS.md is not permitted', () => {
+    const agents = path.join(root, 'AGENTS.md');
+    expect(installAgentInstructions(root, (file) => file !== agents).changed).toBe(true);
+    expect(fs.existsSync(agents)).toBe(false);
+    expect(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8')).toBe(
+      `${agentInstructionsBlock()}\n`
+    );
+  });
+
+  it('moves the section out of CLAUDE.md when an unwritable AGENTS.md already has it', () => {
+    const agents = path.join(root, 'AGENTS.md');
+    fs.writeFileSync(agents, `${agentInstructionsBlock()}\n`);
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), `Mine\n${agentInstructionsBlock()}\n`);
+    installAgentInstructions(root, (file) => file !== agents);
+    const claude = fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
+    expect(claude).toMatch(/^Mine\n[\s\S]*\n@AGENTS\.md\n$/);
+    expect(claude).not.toContain(AGENT_BLOCK_START);
+  });
 });

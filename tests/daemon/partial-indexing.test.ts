@@ -113,6 +113,9 @@ describe('partial indexing', () => {
     failures.add(path.join(root, 'good.ts'));
     await expect(runtime.get(source).index()).rejects.toThrow('All 2 file(s) failed');
     expect(registry.resolve(source.repoId).state).toBe('failed');
+    expect(registry.resolve(source.repoId).lastError).toMatch(
+      /All 2 file\(s\) failed to index \(first: .*\.ts: parser unavailable\)/
+    );
     expect(status()).toMatchObject({
       fullIndexCompleted: false,
       processed: 2,

@@ -332,8 +332,9 @@ export class BackgroundIndexer {
       writeJsonAtomic(failuresFile, failures);
       if (failures.length > 0 && successfulFiles === 0) {
         fileFailuresOnly = true;
+        // Carry the first reason into last_error; status.json keeps the per-file details.
         throw new Error(
-          `All ${failures.length} file(s) failed to index; retry with contextos reindex --failed.`
+          `All ${failures.length} file(s) failed to index (first: ${failures[0].path}: ${failures[0].error.slice(0, 300)}); retry with contextos reindex --failed.`
         );
       }
       this.assertCurrent?.();

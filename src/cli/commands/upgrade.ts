@@ -762,7 +762,7 @@ export function findPackageRoot(start: string): string {
   }
 }
 
-interface ProcEntry {
+export interface ProcEntry {
   pid: number;
   projectDir: string;
   daemon: boolean;
@@ -798,7 +798,12 @@ export function processReferencesPackage(
   });
 }
 
-function scanPackageProcesses(packageRoot: string): ProcEntry[] {
+/** Exported for tests, which pass a fake `/proc` tree and uid. */
+export function scanPackageProcesses(
+  packageRoot: string,
+  procRoot = '/proc',
+  uid = process.getuid?.()
+): ProcEntry[] {
   const entries: ProcEntry[] = [];
   const sharedDir = path.join(os.homedir(), '.contextos', 'runtime');
   let sharedPid = 0;
@@ -807,15 +812,17 @@ function scanPackageProcesses(packageRoot: string): ProcEntry[] {
   } catch {
     // A shared daemon is optional.
   }
-  const procEntries = fs.readdirSync('/proc', { withFileTypes: true });
+  const procEntries = fs.readdirSync(procRoot, { withFileTypes: true });
   for (const entry of procEntries) {
     if (!entry.isDirectory() || !/^\d+$/.test(entry.name)) continue;
     const pid = Number(entry.name);
     if (pid === process.pid) continue;
-    const procDir = path.join('/proc', entry.name);
+    const procDir = path.join(procRoot, entry.name);
     let args: string[];
     let cwd: string;
+    let owned = true;
     try {
+      owned = fs.statSync(procDir).uid === uid;
       args = fs
         .readFileSync(path.join(procDir, 'cmdline'))
         .toString('utf8')
@@ -823,7 +830,11 @@ function scanPackageProcesses(packageRoot: string): ProcEntry[] {
         .filter(Boolean);
       cwd = fs.realpathSync(path.join(procDir, 'cwd'));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') continue;
+      // Another user's process (e.g. root's PID 1) is unreadable by design and cannot be running
+      // this user's package; an unreadable process of our own is still a reason to refuse.
+      if (!owned && (code === 'EACCES' || code === 'EPERM')) continue;
       throw new Error(
         `Could not inspect process ${pid}; refusing to replace package files safely.`,
         { cause: error }

@@ -225,6 +225,20 @@ ctx_remember = { approval_mode = "prompt" }
     ).toBe('pass');
   });
 
+  it.each([
+    ['CLAUDE.md', { 'CLAUDE.md': 'Use get_context first.\n' }],
+    [
+      'a file CLAUDE.md imports',
+      { 'CLAUDE.md': '# Mine\n@docs/agents.md\n', 'docs/agents.md': 'Use get_context first.\n' }
+    ]
+  ])('accepts guidance in %s when no client is selected', (_name, files) => {
+    const root = directory();
+    const homeDirectory = directory();
+    for (const [name, content] of Object.entries(files)) write(path.join(root, name), content);
+    const checks = inspectAgentDiagnostics({ root, homeDirectory });
+    expect(checks.find((c) => c.id === 'agent-instructions')?.status).toBe('pass');
+  });
+
   it('reports client-specific registration as unknown when no client is selected', () => {
     const root = directory();
     const homeDirectory = directory();

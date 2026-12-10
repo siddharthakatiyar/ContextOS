@@ -244,6 +244,35 @@ describe('automatic existing-project setup', () => {
     expect(result.stderr).toContain('[BackgroundIndexer]');
     expect(fs.existsSync(path.join(project, 'AGENTS.md'))).toBe(true);
   }, 65_000);
+  it.skipIf(process.platform === 'win32')(
+    'warns and continues when first-use setup cannot verify an old daemon',
+    async () => {
+      legacy();
+      // A live process this user owns that is not a ContextOS daemon.
+      child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' });
+      const pidFile = path.join(home, '.contextos', 'runtime', 'daemon.pid');
+      fs.mkdirSync(path.dirname(pidFile), { recursive: true });
+      fs.writeFileSync(pidFile, String(child.pid));
+      const result = spawnSync(
+        process.execPath,
+        [path.resolve('dist/bin/contextos.js'), 'status', '--json'],
+        {
+          cwd: project,
+          env: { ...process.env, HOME: home, CONTEXTOS_EMBEDDINGS: '0' },
+          encoding: 'utf8',
+          timeout: 60_000
+        }
+      );
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toContain(
+        `Warning: project setup will retry on next use: Cannot verify ContextOS daemon PID ${child.pid}`
+      );
+      expect(JSON.parse(result.stdout)).toHaveProperty('views');
+      // The unverified process was never signalled.
+      expect(child.exitCode).toBeNull();
+    },
+    65_000
+  );
   function daemon() {
     const file = path.join(home, 'daemon.pid');
     fs.writeFileSync(file, '44512');

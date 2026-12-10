@@ -25,6 +25,11 @@ import {
   waitForProcessExit
 } from '../../core/daemon/control.js';
 import { getActiveUpgradeToken, isUpgradeInProgress } from '../../core/updater/upgrade-lock.js';
+import {
+  assertInstalledVersionUnchanged,
+  getPackageVersion,
+  loadedPackageVersion
+} from '../../utils/version.js';
 
 /** This path discovery deliberately never opens the migrating WorkspaceRegistry. */
 function daemonPidPaths(all: boolean): string[] {
@@ -184,6 +189,7 @@ daemonCommand
           'A ContextOS upgrade is in progress; wait for it to finish before starting a daemon.'
         );
       }
+      assertInstalledVersionUnchanged(getPackageVersion(), loadedPackageVersion());
       const registry = new WorkspaceRegistry();
       let group: string;
       try {
