@@ -10,6 +10,10 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 ## [Unreleased]
 
+### Removed
+
+- The checked-in CycloneDX SBOM (`docs/sbom.cdx.json`) and its generator script. It had drifted from the lockfile; THIRD-PARTY-NOTICES.md explains how to generate one on demand, and its license summary is refreshed from the current lockfile.
+
 ## [1.3.2] - 2026-12-09
 
 ### Added
