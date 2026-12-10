@@ -208,6 +208,8 @@ daemonCommand
         await replaceExistingDaemon(group);
       }
       if (options.detach || options.background) return startDetached(group);
+      // Replacing an old daemon can take seconds; an install may have landed meanwhile.
+      assertInstalledVersionUnchanged(getPackageVersion(), loadedPackageVersion());
       const daemon = new WorkspaceDaemon(group);
       const starting = daemon.start();
       const cleanup = () => {

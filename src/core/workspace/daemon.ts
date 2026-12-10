@@ -21,7 +21,7 @@ import {
 import { MCP_SERVER_INSTRUCTIONS } from '../../mcp/instructions.js';
 import { registerWorkspaceTools } from '../../mcp/workspace-tools.js';
 import { processCallScheduler } from '../../mcp/call-scheduler.js';
-import { getPackageVersion } from '../../utils/version.js';
+import { loadedPackageVersion } from '../../utils/version.js';
 import { getErrorMessage } from '../../utils/errors.js';
 import { verifiedDaemonProcess } from '../../cli/utils/daemon-process.js';
 import { getActiveUpgradeToken } from '../updater/upgrade-lock.js';
@@ -39,7 +39,7 @@ export function workspaceSocketPath(): string {
 }
 
 export class WorkspaceDaemon {
-  private readonly version = getPackageVersion();
+  private readonly version = loadedPackageVersion();
   private registry = new WorkspaceRegistry();
   readonly runtime: WorkspaceRuntime;
   private server: net.Server;

@@ -39,6 +39,17 @@ describe('daemon process identity', () => {
     fs.mkdirSync(path.dirname(other), { recursive: true });
     fs.writeFileSync(other, '');
     expect(isContextosCliScript(other)).toBe(false);
+    const postinstall = path.join(
+      path.dirname(path.dirname(path.dirname(script))),
+      'scripts',
+      'postinstall.mjs'
+    );
+    fs.mkdirSync(path.dirname(postinstall), { recursive: true });
+    fs.writeFileSync(postinstall, '');
+    const decoy = path.join(temporary, 'decoy', 'bin', 'contextos');
+    fs.mkdirSync(path.dirname(decoy), { recursive: true });
+    fs.symlinkSync(postinstall, decoy);
+    expect(isContextosCliScript(decoy)).toBe(false);
   });
 
   it('matches ps arguments that run the package script through a symlink', () => {
@@ -46,6 +57,8 @@ describe('daemon process identity', () => {
     // The symlinked prefix contains a space; ps joins argv with spaces.
     expect(runsDaemonScript(`node ${link} daemon start --keep-existing`, [script])).toBe(true);
     expect(runsDaemonScript(`node ${link} daemon stop`, [script])).toBe(false);
+    expect(runsDaemonScript(`node ${script} daemon starter`, [script])).toBe(false);
+    expect(runsDaemonScript(`node /x/ daemon start/y ${script} daemon start`, [script])).toBe(true);
     expect(runsDaemonScript(`node /elsewhere/bin/contextos.js daemon start`, [script])).toBe(false);
   });
 });

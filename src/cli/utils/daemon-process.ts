@@ -18,7 +18,8 @@ export function isContextosCliScript(arg: string): boolean {
   if (!path.isAbsolute(arg)) return false;
   const resolved = realPath(arg);
   const pattern = /[/\\]bin[/\\]contextos(?:\.js)?$/;
-  if (!pattern.test(arg) && !pattern.test(resolved)) return false;
+  // The resolved target must itself be the CLI script, not any file a `bin/contextos` link names.
+  if (!pattern.test(resolved)) return false;
   let root = path.dirname(resolved);
   for (let i = 0; i < 4; i++, root = path.dirname(root)) {
     try {
@@ -39,13 +40,13 @@ export function isContextosCliScript(arg: string): boolean {
  * a symlink to it, and `ps` joins argv with spaces, so every absolute suffix is tried.
  */
 export function runsDaemonScript(command: string, scripts: string[]): boolean {
-  const end = command.indexOf(' daemon start');
-  if (end < 0) return false;
-  const prefix = command.slice(0, end);
   const targets = new Set(scripts.flatMap((script) => [script, realPath(script)]));
-  for (let i = prefix.indexOf(' /'); i >= 0; i = prefix.indexOf(' /', i + 1)) {
-    const candidate = prefix.slice(i + 1);
-    if (targets.has(candidate) || targets.has(realPath(candidate))) return true;
+  for (const match of command.matchAll(/ daemon start(?=\s|$)/g)) {
+    const prefix = command.slice(0, match.index);
+    for (let i = prefix.indexOf(' /'); i >= 0; i = prefix.indexOf(' /', i + 1)) {
+      const candidate = prefix.slice(i + 1);
+      if (targets.has(candidate) || targets.has(realPath(candidate))) return true;
+    }
   }
   return false;
 }
