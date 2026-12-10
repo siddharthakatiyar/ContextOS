@@ -49,7 +49,6 @@ language's upstream commit and matching tag in `scripts/build-grammars.mjs`
 
 ```bash
 node scripts/build-grammars.mjs
-npm sbom --sbom-format cyclonedx --package-lock-only | node scripts/generate-sbom.mjs > docs/sbom.cdx.json
 npm test -- tests/parser tests/chunker
 npm run build
 PACKAGE_TARBALL=$(npm pack --silent)
@@ -57,5 +56,5 @@ npm run test:packed-install -- "$PACKAGE_TARBALL"
 ```
 
 Update the corresponding entry in `THIRD-PARTY-NOTICES.md` and commit the
-regenerated WASMs, manifest, license texts, and SBOM. Run the grammar build
+regenerated WASMs, manifest and license texts. Run the grammar build
 twice and compare the manifest SHA-256 values when updating the pins.

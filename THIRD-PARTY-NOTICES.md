@@ -5,54 +5,55 @@ checkout. It is provided for engineering and release review; it is not legal
 advice, a license certification, or a substitute for the license and notice
 files shipped by each upstream project.
 
-## Reproducible dependency record
+## Dependency record
 
-The machine-readable dependency record is [`docs/sbom.cdx.json`](docs/sbom.cdx.json).
-The CycloneDX 1.5 SBOM combines the npm lockfile and the bundled grammar manifest.
+The dependency record is `package-lock.json` plus the bundled grammar manifest
+(`grammars/manifest.json`). A CycloneDX SBOM is not checked in, because it drifts
+from the lockfile between releases. Generate one on demand from the lockfile:
 
 ```bash
-npm sbom --sbom-format cyclonedx --package-lock-only | node scripts/generate-sbom.mjs > docs/sbom.cdx.json
+npm sbom --sbom-format cyclonedx --package-lock-only --legacy-peer-deps
 ```
 
+`--legacy-peer-deps` is needed while the `docs` workspace's ESLint plugins
+declare peer ranges that exclude ESLint 10. The bundled grammars are listed
+under "Bundled Tree-sitter grammars" below.
+
 The current root package is `@siddharthakatiyar/contextos@1.3.2`; the `docs`
-workspace is `docs@1.3.2`. The lockfile contains 914 package locations (the
-root project is excluded from that count), and the SBOM contains 925 component
-records plus 926 dependency records, including 12 bundled grammars. npm's SBOM writer omits license objects
-for the private workspace and for the `sqlite-vec` package entries; those
-metadata gaps are called out below rather than inferred.
+workspace is `docs@1.3.2`. The lockfile contains 903 package locations (the
+root project is excluded from that count). The only entries without a license
+field are the private `docs` workspace and its link.
 
 The lockfile license metadata currently groups as follows:
 
 | SPDX/package license metadata                  | Package locations |
 | ---------------------------------------------- | ----------------: |
-| MIT                                            |               717 |
-| Apache-2.0                                     |                47 |
-| ISC                                            |                47 |
-| BSD-3-Clause                                   |                23 |
-| BSD-2-Clause                                   |                14 |
-| MPL-2.0                                        |                25 |
+| MIT                                            |               726 |
+| Apache-2.0                                     |                50 |
+| ISC                                            |                43 |
+| BSD-3-Clause                                   |                19 |
+| BSD-2-Clause                                   |                16 |
+| MPL-2.0                                        |                13 |
 | LGPL-3.0-or-later                              |                10 |
-| BlueOak-1.0.0                                  |                 9 |
 | MIT OR Apache                                  |                 6 |
-| Apache-2.0 AND LGPL-3.0-or-later               |                 3 |
+| BlueOak-1.0.0                                  |                 5 |
 | (MIT OR CC0-1.0)                               |                 3 |
+| Apache-2.0 AND LGPL-3.0-or-later               |                 3 |
+| 0BSD                                           |                 2 |
 | License field absent (workspace/link metadata) |                 2 |
-| CC-BY-4.0                                      |                 2 |
-| Apache-2.0 AND LGPL-3.0-or-later AND MIT       |                 1 |
-| Python-2.0                                     |                 1 |
-| (MIT OR WTFPL)                                 |                 1 |
-| CC0-1.0                                        |                 1 |
 | (BSD-2-Clause OR MIT OR Apache-2.0)            |                 1 |
-| Unlicense                                      |                 1 |
-| 0BSD                                           |                 1 |
+| Apache-2.0 AND LGPL-3.0-or-later AND MIT       |                 1 |
+| CC-BY-4.0                                      |                 1 |
+| CC0-1.0                                        |                 1 |
+| PSF-2.0                                        |                 1 |
 
 The summary is derived from `package-lock.json`; package metadata and upstream
 notice files remain authoritative for the complete text of each license.
 
 ## Direct and native dependencies requiring attention
 
-The root runtime dependencies are listed in `package.json` and represented in
-the SBOM. The following entries have native code, dual licensing, or bundled
+The root runtime dependencies are listed in `package.json` and
+`package-lock.json`. The following entries have native code, dual licensing, or bundled
 third-party material that deserves an explicit release check:
 
 | Package                                                      | Installed version | Metadata                                                                             | Upstream source or notice                                                                                                                                   |
@@ -73,7 +74,7 @@ listed above are optional in npm's graph, so the exact native set depends on
 the target operating system and architecture.
 
 The runtime embedding model is `sentence-transformers/all-MiniLM-L6-v2`, loaded
-on demand into `~/.contextos/models`. The model is not downloaded by the SBOM
+on demand into `~/.contextos/models`. The model is not downloaded by the lockfile
 or by this inventory. Review its [model card and license metadata](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
 when a release includes a populated model cache or redistributes model files.
 
@@ -125,6 +126,6 @@ are not part of the checked-in provenance record.
 
 ## Updating this record
 
-After changing manifests, regenerate the SBOM and review native package notice
-files again. Keep package-provided license texts and third-party notices with
+After changing manifests, update the license summary above from
+`package-lock.json` and review native package notice files again. Keep package-provided license texts and third-party notices with
 any distributable artifact that bundles those dependencies.

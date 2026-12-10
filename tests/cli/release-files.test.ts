@@ -26,14 +26,6 @@ it('ships consistent 1.3.2 metadata and generated project/global guidance', asyn
       fs.readFileSync(new URL('../../docs/package.json', import.meta.url), 'utf8')
     );
     expect(docs.version).toBe('1.3.2');
-    const sbom = JSON.parse(
-      fs.readFileSync(new URL('../../docs/sbom.cdx.json', import.meta.url), 'utf8')
-    );
-    expect(sbom.metadata.component.version).toBe('1.3.2');
-    expect(sbom.components).toContainEqual(
-      expect.objectContaining({ 'bom-ref': 'docs@1.3.2', version: '1.3.2' })
-    );
-    expect(JSON.stringify(sbom)).not.toMatch(/(?:contextos|docs)@(?:1\.2\.5|1\.3\.0|1\.3\.1)/);
     const notices = fs.readFileSync(
       new URL('../../THIRD-PARTY-NOTICES.md', import.meta.url),
       'utf8'
