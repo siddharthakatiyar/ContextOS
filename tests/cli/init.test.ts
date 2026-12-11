@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { initCommand, initializeProject } from '../../src/cli/commands/init.js';
 import { WorkspaceRegistry } from '../../src/core/workspace/registry.js';
 
@@ -129,6 +130,39 @@ describe('CLI init command', () => {
     const registry = new WorkspaceRegistry();
     try {
       expect(registry.list('payments')).toHaveLength(1);
+    } finally {
+      registry.close();
+    }
+  });
+  it('skips a registered worktree whose directory was deleted instead of failing', async () => {
+    const git = (...args: string[]) => execFileSync('git', ['-C', project, ...args]);
+    git('init', '-q', '-b', 'main');
+    git(
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.com',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'init'
+    );
+    const worktree = fs.mkdtempSync(path.join(os.tmpdir(), 'contextos-init-worktree-'));
+    fs.rmSync(worktree, { recursive: true });
+    git('worktree', 'add', '-q', '-b', 'feature', worktree);
+    fs.rmSync(worktree, { recursive: true, force: true });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('CONTEXTOS_EMBEDDINGS', '0');
+    try {
+      await initializeProject(project, { group: 'payments', integrations: false });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Skipping unavailable checkout'));
+    const registry = new WorkspaceRegistry();
+    try {
+      expect(registry.resolve(project).generation).toBeGreaterThan(0);
     } finally {
       registry.close();
     }

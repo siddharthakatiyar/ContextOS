@@ -131,8 +131,15 @@ export async function initializeProject(
       for (const message of identity.messages) console.log(message);
     }
     if (options.index !== false) {
+      // A worktree whose directory was deleted (but not yet pruned) must not fail the command.
+      const available = views.filter((view) => fs.existsSync(view.rootPath));
+      for (const view of views.filter((view) => !available.includes(view))) {
+        const warning = `Skipping unavailable checkout ${view.rootPath}; run \`git worktree prune\` and \`contextos clean\` to drop it.`;
+        if (options.json) process.stderr.write(`${warning}\n`);
+        else console.warn(warning);
+      }
       await Promise.all(
-        views.map(async (view) => {
+        available.map(async (view) => {
           await runtime
             .get(view)
             .index(

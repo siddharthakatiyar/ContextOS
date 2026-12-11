@@ -104,6 +104,8 @@ async function main(): Promise<void> {
   }
   // Keep the entrypoint light until the updater lock is clear. A package swap
   // must not make new commands import a mix of the old and new package trees.
+  // Record the version this process starts with, so a daemon can detect a package swap later.
+  (await import('../src/utils/version.js')).loadedPackageVersion();
   const { waitForUpgradeToFinish } = await import('../src/core/updater/upgrade-lock.js');
   await waitForUpgradeToFinish();
 
@@ -120,11 +122,19 @@ async function main(): Promise<void> {
     ['serve', 'query', 'watch', 'reindex', 'status'].includes(command) &&
     !args.some((arg) => ['--help', '-h'].includes(arg))
   ) {
-    const { upgradeExistingProjects } = await import('../src/cli/utils/installation-setup.js');
-    await upgradeExistingProjects({
-      cwd: process.env.CONTEXTOS_REPO_ROOT || process.cwd(),
-      preserveActiveClients: true
-    });
+    // Automatic setup is best effort: an old daemon that cannot be verified or stopped must
+    // not break unrelated commands. `contextos setup --upgrade` still reports it as a failure.
+    try {
+      const { upgradeExistingProjects } = await import('../src/cli/utils/installation-setup.js');
+      await upgradeExistingProjects({
+        cwd: process.env.CONTEXTOS_REPO_ROOT || process.cwd(),
+        preserveActiveClients: true
+      });
+    } catch (error) {
+      process.stderr.write(
+        `[ContextOS] Warning: project setup will retry on next use: ${error instanceof Error ? error.message : String(error)}\n`
+      );
+    }
   }
 
   if (!skipsFirstUseAutoPatchNotice(args) && process.env.CONTEXTOS_AUTO_PATCH_REEXEC !== '1') {

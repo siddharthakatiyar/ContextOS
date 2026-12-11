@@ -480,6 +480,9 @@ function inspectInstructions(
       const override = path.join(ancestor, 'AGENTS.override.md');
       candidates.push(fs.existsSync(override) ? override : path.join(ancestor, spec.instruction));
     } else candidates.push(path.join(ancestor, spec.instruction));
+    // Without a selected client, also accept guidance kept in CLAUDE.md (or a file it imports,
+    // such as `@AGENTS.md`): setup keeps it there when AGENTS.md cannot be written.
+    if (!client) candidates.push(path.join(ancestor, 'CLAUDE.md'));
   }
   if (client === 'claude')
     candidates.push(path.join(root, '.claude', 'CLAUDE.md'), path.join(root, 'CLAUDE.local.md'));

@@ -10,6 +10,16 @@ This project follows Semantic Versioning and Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+
+- A daemon started through the npm bin symlink (for example `~/.nvm/versions/node/vX/bin/contextos`) is now recognized as ContextOS on Linux and macOS. Before, it counted as unverified and every command, including `contextos status`, failed with "Cannot verify ContextOS daemon PID".
+- Automatic project setup at CLI startup no longer fails the command when it cannot verify or stop an old daemon. It prints a warning to stderr and the command continues; `contextos setup --upgrade` still reports the failure.
+- `contextos upgrade` on Linux no longer refuses to run because it cannot read another user's processes (for example root's PID 1). An unreadable process owned by the current user still stops the upgrade.
+- Moving the managed instructions from CLAUDE.md to AGENTS.md now removes them from CLAUDE.md only once AGENTS.md has them. When AGENTS.md is not written, CLAUDE.md keeps (or gets) the section. Without `--client`, doctor's instruction check also accepts guidance in CLAUDE.md or a file it imports (`@AGENTS.md`).
+- `contextos init` skips a registered worktree whose directory was deleted, with a warning, instead of failing with "Repository unavailable" after registering the project.
+- When every file fails to index, the error (and the view's last error) now names the first failing file and its reason. `contextos status` and doctor already list the first 100 per-file failures.
+- `contextos daemon start` refuses to run when the package on disk changed version after the process started (for example a daemon restarted partway through `npm install -g`), so it never runs a mix of old and new code.
+
 ### Removed
 
 - The checked-in CycloneDX SBOM (`docs/sbom.cdx.json`) and its generator script. It had drifted from the lockfile; THIRD-PARTY-NOTICES.md explains how to generate one on demand, and its license summary is refreshed from the current lockfile.

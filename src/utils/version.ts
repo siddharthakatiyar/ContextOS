@@ -32,3 +32,27 @@ export function getPackageVersion(): string {
 
   return 'unknown';
 }
+
+let loadedVersion: string | undefined;
+
+/**
+ * The package version this process started with: the first value read, kept for the process
+ * lifetime. The CLI entrypoint reads it before importing anything else.
+ */
+export function loadedPackageVersion(): string {
+  return (loadedVersion ??= getPackageVersion());
+}
+
+/**
+ * Refuse to run when the package on disk changed after this process started loading, e.g. a
+ * daemon restarted in the middle of `npm install -g`, which would run a mix of old and new code.
+ */
+export function assertInstalledVersionUnchanged(
+  installed = getPackageVersion(),
+  loaded = loadedPackageVersion()
+): void {
+  if (installed !== loaded)
+    throw new Error(
+      `ContextOS ${installed} was installed while this process was starting from ${loaded}; refusing to run a mix of both versions. Start the daemon again once the install has finished.`
+    );
+}

@@ -8,6 +8,7 @@ import {
   parseStableVersion,
   processReferencesPackage,
   runUpgradeWorkflow,
+  scanPackageProcesses,
   selectUpgradeVersion,
   type UpgradeDaemon,
   type UpgradeWorkflowAdapters,
@@ -444,3 +445,51 @@ describe('upgrade staging and rollback workflow', () => {
     expect(remove).toHaveBeenCalledWith(`${plan.packageRoot}.failed-${process.pid}`);
   });
 });
+
+describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'package process scan',
+  () => {
+    function fakeProc() {
+      const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'contextos-proc-')));
+      const packageRoot = path.join(root, 'package');
+      fs.mkdirSync(packageRoot);
+      const proc = path.join(root, 'proc');
+      const add = (pid: number, args: string[]) => {
+        const dir = path.join(proc, String(pid));
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'cmdline'), args.join('\0') + '\0');
+        fs.writeFileSync(path.join(dir, 'environ'), '');
+        fs.symlinkSync(root, path.join(dir, 'cwd'));
+        return dir;
+      };
+      add(100, ['node', path.join(packageRoot, 'dist', 'bin', 'contextos.js'), 'daemon', 'start']);
+      add(101, ['bash']);
+      // An unreadable process, like root's PID 1 seen by an ordinary user.
+      fs.chmodSync(path.join(add(1, ['/sbin/init']), 'cmdline'), 0o000);
+      return { root, packageRoot, proc };
+    }
+
+    it('treats unreadable processes of other users as not ContextOS', () => {
+      const { root, packageRoot, proc } = fakeProc();
+      try {
+        // Every fake entry is owned by this user, so a different uid makes them all foreign.
+        expect(scanPackageProcesses(packageRoot, proc, process.getuid!() + 1)).toEqual([
+          { pid: 100, projectDir: root, daemon: true }
+        ]);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    it('still refuses when a process the user owns cannot be inspected', () => {
+      const { root, packageRoot, proc } = fakeProc();
+      try {
+        expect(() => scanPackageProcesses(packageRoot, proc, process.getuid!())).toThrow(
+          'Could not inspect process 1'
+        );
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+);
